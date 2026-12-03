@@ -8,13 +8,23 @@ import android.os.Build
 import android.provider.Settings
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -131,14 +141,7 @@ internal fun ShutterNavigation(
     }
     BackHandler(enabled = screen != "home", onBack = back)
     if (showMaintainOffer) AutoMaintainOfferDialog(onAutoMaintainOfferChoice)
-    PyriteScreenTransition(
-        targetState = screen,
-        direction = { initial, target ->
-            if (screenDepth(target) > screenDepth(initial)) PyriteNavigationDirection.Forward
-            else PyriteNavigationDirection.Backward
-        },
-        modifier = Modifier.fillMaxSize()
-    ) { targetScreen ->
+    ShutterScreenTransition(screen) { targetScreen ->
         when (targetScreen) {
             "settings" -> SettingsScreen(back, { screen = "about" }, developerSettings,
                 onIgnoreVersionComparisonChange, onIgnoreIntervalChange,
@@ -268,3 +271,25 @@ internal fun openUrl(context: Context, url: String) {
     }
 }
 
+// Preserve ShutUp's original motion and clipping across Pyrite upgrades.
+@Composable
+private fun ShutterScreenTransition(screen: String, content: @Composable (String) -> Unit) {
+    val stateHolder = rememberSaveableStateHolder()
+    Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
+        AnimatedContent(
+            targetState = screen,
+            modifier = Modifier.fillMaxSize().clipToBounds(),
+            transitionSpec = {
+                val sign = if (screenDepth(targetState) > screenDepth(initialState)) 1 else -1
+                val enter = slideInHorizontally(tween(300, easing = FastOutSlowInEasing)) { sign * it / 5 } +
+                    fadeIn(tween(220, delayMillis = 40))
+                val exit = slideOutHorizontally(tween(300, easing = FastOutSlowInEasing)) { -sign * it / 5 } +
+                    fadeOut(tween(140))
+                (enter togetherWith exit).using(null)
+            },
+            label = "screen_transition",
+        ) { target ->
+            stateHolder.SaveableStateProvider(target) { content(target) }
+        }
+    }
+}

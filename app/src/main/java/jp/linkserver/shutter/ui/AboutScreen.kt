@@ -144,9 +144,14 @@ internal fun AboutScreen(onBack: () -> Unit, onOssLicenses: () -> Unit,
         }
     }
     if (showChannel) TextDialog(stringResource(R.string.about_channel_dialog_title, channelLabel), stringResource(description), { showChannel = false })
-    if (showVersion) TextDialog(stringResource(R.string.about_version_details_title),
-        stringResource(R.string.about_version_details, displayVersion(versionName), BuildConfig.VERSION_CODE, build),
-        { showVersion = false })
+    if (showVersion) VersionDetailsDialog(
+        versionName = versionName,
+        codename = TrickuildMetadata.CODE_NAME,
+        versionCode = BuildConfig.VERSION_CODE,
+        buildNumber = build,
+        onDismissRequest = { showVersion = false },
+        personalityNumber = TrickuildMetadata.PERSONALITY_NUMBER,
+    )
 }
 
 @Composable

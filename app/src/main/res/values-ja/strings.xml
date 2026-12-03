@@ -143,8 +143,6 @@
   <string name="about_channel_beta_description">Beta はプレリリースのバージョンです。GitHubなどで公開されますが、不安定な挙動になる可能性があります。</string>
   <string name="about_channel_release_description">Stable/Releaseは安定版で、ある程度検証が行われてから公開されます。</string>
   <string name="about_version_value">v%1$s</string>
-  <string name="about_version_details_title">バージョンの詳細</string>
-  <string name="about_version_details">バージョン: %1$s\n内部バージョン番号: %2$d\nビルド番号: %3$s</string>
   <string name="about_updates_title">最新情報</string>
   <string name="about_updates_body">• Galaxy専用モード追加\n・動作の安定化やバグ修正</string>
   <string name="about_check_updates">アップデートを確認</string>

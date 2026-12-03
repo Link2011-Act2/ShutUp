@@ -49,6 +49,10 @@ trickuild {
         timestampSource.set("build")
         timeZone.set("Asia/Tokyo")
     }
+    roulette {
+        enabled.set(true)
+        namespace.set("ShutUp")
+    }
 }
 
 android {
@@ -99,11 +103,11 @@ android {
 dependencies {
     implementation("com.github.Link2011-Act2.Goldy:elief:811908945c0763066e04b54ee1424a208ceb87a5")
     // Fixed, published commit; no adjacent checkout or local Maven repository is required.
-    implementation("com.github.Link2011-Act2:Pyrite:43557c8")
+    implementation("com.github.Link2011-Act2:Pyrite:f3a757503c1932c817df64c0b4be781b45c99914")
     implementation("androidx.compose.ui:ui:1.12.0")
     implementation("androidx.compose.foundation:foundation:1.12.0")
     implementation("androidx.compose.animation:animation:1.12.0")
-    implementation("androidx.compose.material3:material3:1.5.0-beta01")
+    implementation("androidx.compose.material3:material3:1.5.0")
     implementation("androidx.graphics:graphics-shapes:1.0.1")
     implementation("androidx.compose.material:material-icons-core:1.7.8")
     implementation("androidx.activity:activity-compose:1.13.0")

@@ -52,7 +52,7 @@ class PyriteAboutBehaviorTest {
         compose.onNodeWithText(text(R.string.settings_about_title)).performClick()
         compose.onNodeWithText(text(R.string.about_version)).performClick()
         restoration.emulateSavedInstanceStateRestore()
-        compose.onNodeWithText(text(R.string.about_version_details_title)).assertIsDisplayed()
+        compose.onNodeWithText(text(jp.linkserver.pyrite.R.string.pyrite_version_details_title)).assertIsDisplayed()
         compose.onNodeWithText(text(android.R.string.ok)).performClick()
         compose.onNodeWithText(text(R.string.about_oss_open)).performScrollTo()
         val before = compose.onNodeWithText(text(R.string.about_oss_open)).fetchSemanticsNode().boundsInRoot

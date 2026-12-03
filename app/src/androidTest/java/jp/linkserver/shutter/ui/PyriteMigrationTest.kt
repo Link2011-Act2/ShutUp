@@ -9,7 +9,10 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
 import androidx.test.platform.app.InstrumentationRegistry
+import jp.linkserver.shutter.BuildConfig
 import jp.linkserver.shutter.R
+import jp.linkserver.shutter.TrickuildMetadata
+import jp.linkserver.shutter.detectReleaseChannel
 import jp.linkserver.shutter.ShutterUiState
 import org.junit.Rule
 import org.junit.Test
@@ -55,11 +58,21 @@ class PyriteMigrationTest {
         compose.onNodeWithText("soralis0912/ShutterSoundToggle", substring = true).assertExists()
         capture("$prefix-about")
         compose.onNodeWithText(text(R.string.about_channel)).performScrollTo().performClick()
-        compose.onNodeWithText(text(R.string.about_channel_release_description)).assertIsDisplayed()
+        val channelDescription = when (detectReleaseChannel(BuildConfig.VERSION_NAME)) {
+            "IntDev" -> R.string.about_channel_development_description
+            "Beta" -> R.string.about_channel_beta_description
+            "Stable", "Release" -> R.string.about_channel_release_description
+            else -> R.string.about_channel_unknown_description
+        }
+        compose.onNodeWithText(text(channelDescription)).assertIsDisplayed()
         capture("$prefix-channel")
         compose.onNodeWithText(text(android.R.string.ok)).performClick()
         compose.onNodeWithText(text(R.string.about_version)).performScrollTo().performClick()
-        compose.onNodeWithText(text(R.string.about_version_details_title)).assertIsDisplayed()
+        compose.onNodeWithText(text(jp.linkserver.pyrite.R.string.pyrite_version_details_title)).assertIsDisplayed()
+        compose.onNodeWithTag("version_details_version").assertTextEquals(BuildConfig.VERSION_NAME)
+        compose.onNodeWithTag("version_details_codename").performScrollTo().assertTextEquals(TrickuildMetadata.CODE_NAME)
+        compose.onNodeWithTag("version_details_personality").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithTag("version_details_build").performScrollTo().assertTextEquals(TrickuildMetadata.BUILD_NUMBER)
         compose.onNodeWithText(text(android.R.string.ok)).performClick()
         compose.onNodeWithText(text(R.string.about_check_updates)).performScrollTo().performClick()
         compose.onNodeWithText(text(R.string.about_update_latest)).assertExists()
