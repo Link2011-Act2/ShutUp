@@ -77,6 +77,11 @@ class GalaxyControlSettingsTest {
         compose.onNodeWithText("(FOR_SYSTEM=11)").assertDoesNotExist()
         compose.onNodeWithText(text(R.string.action_release)).assertDoesNotExist()
         compose.onNodeWithText(text(R.string.home_restore)).performScrollTo().assertIsNotEnabled()
+        compose.onAllNodesWithText(text(R.string.galaxy_csc_absent_hint)).assertCountEquals(2)
+            .onLast().performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText(text(R.string.home_restart_note)).assertDoesNotExist()
+        compose.onNodeWithText(text(R.string.home_persistent_note)).assertDoesNotExist()
+        compose.onNodeWithText(text(R.string.home_uninstall_note)).assertDoesNotExist()
     }
 
     @Test fun unknownCscDoesNotGuessAValueAndOldAudioJournalsOfferRestore() {

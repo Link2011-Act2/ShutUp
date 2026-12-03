@@ -40,6 +40,7 @@ class GalaxyHomeTest {
         compose.onNodeWithText("(FOR_SYSTEM=0)").assertDoesNotExist()
         compose.onNodeWithText(text(R.string.home_restart_note)).assertDoesNotExist()
         compose.onNodeWithText(text(R.string.home_persistent_note)).performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText(text(R.string.home_uninstall_note)).assertDoesNotExist()
         compose.onNodeWithText(text(R.string.restore_previous)).performScrollTo().assertIsEnabled().performClick()
         compose.onNodeWithText(text(R.string.action_release)).assertIsEnabled()
         assertEquals(1, releases)

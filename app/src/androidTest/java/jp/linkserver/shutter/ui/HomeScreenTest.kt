@@ -169,11 +169,16 @@ class HomeScreenTest {
         compose.setContent {
             ShutterTheme { HomeScreen(ShutterUiState(), {}, {}, {}, {}, {}, {}) }
         }
+        compose.onNodeWithText(text(R.string.home_restart_note)).performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText(text(R.string.home_uninstall_note)).assertDoesNotExist()
         compose.onNodeWithText(text(R.string.about)).assertDoesNotExist()
+        compose.onNodeWithText(text(R.string.caveats)).assertDoesNotExist()
         compose.onNodeWithText(text(R.string.home_before_using)).performScrollTo().performClick()
         compose.onNodeWithText(text(R.string.about)).assertExists()
+        compose.onNodeWithText(text(R.string.caveats)).assertExists()
         compose.onNodeWithText(text(R.string.home_before_using)).performScrollTo().performClick()
         compose.onNodeWithText(text(R.string.about)).assertDoesNotExist()
+        compose.onNodeWithText(text(R.string.caveats)).assertDoesNotExist()
     }
 
     @Test fun releasedDefaultDoesNotOfferAnUnnecessaryRestore() {

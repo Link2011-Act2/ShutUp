@@ -133,14 +133,9 @@ internal fun HomeScreen(
                     verticalAlignment = Alignment.Top,
                     horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                     HomeIconBubble(rememberVectorPainter(Icons.Default.Info), 36)
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text(stringResource(if (state.cscAbsent) R.string.galaxy_csc_absent_hint
-                            else if (state.persistent) R.string.home_persistent_note else R.string.home_restart_note),
-                            style = MaterialTheme.typography.bodyMedium)
-                        Text(stringResource(R.string.home_uninstall_note),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
+                    Text(stringResource(if (state.cscAbsent) R.string.galaxy_csc_absent_hint
+                        else if (state.persistent) R.string.home_persistent_note else R.string.home_restart_note),
+                        modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
                 }
             }
             Spacer(Modifier.height(8.dp))

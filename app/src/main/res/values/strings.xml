@@ -6,7 +6,7 @@
   <string name="result_default_restored">The shutter sound will play as before.</string>
   <string name="csc_default_unknown">The system default is unknown. A saved previous setting can be restored, but it may differ from the system default.</string>
   <string name="home_with_baseline">%1$s (before the change)</string>
-  <string name="home_persistent_note">This change remains after a restart. Restore it before uninstalling the app.</string>
+  <string name="home_persistent_note">An OS update restores the original setting.</string>
   <string name="home_before_change">Before the change</string>
   <string name="result_restored">The previous shutter setting has been restored.</string>
   <string name="shutter_change_unverified">Could not confirm the setting. Restoration information has been kept. Check Shizuku and refresh before trying again.</string>
@@ -43,7 +43,7 @@
   <string name="home_device_default">Device default</string>
   <string name="home_default_enforced">Enforced</string>
   <string name="home_default_not_enforced">Not enforced</string>
-  <string name="home_restart_note">Restarting restores the device default.</string>
+  <string name="home_restart_note">Restarting restores the original setting.</string>
   <string name="home_uninstall_note">Uninstalling the app does not restore the setting. Tap “Restore device default” before uninstalling.</string>
   <string name="shortcut_prepare_uninstall_short">Restore</string>
   <string name="shortcut_prepare_uninstall_long">Restore before uninstall</string>
@@ -57,7 +57,7 @@
   <string name="home_collapse_notes">Hide usage notes</string>
   <string name="tile_label">ShutUp</string>
   <string name="about">Some devices, such as those intended for Japan, force the camera shutter sound to play even in silent mode. This app uses Shizuku to change setting values to release that enforcement or restore the settings.</string>
-  <string name="caveats">Restarting restores the original setting. On Galaxy devices, however, restarting does not restore it.\nUninstalling the app does not restore it either, so restore the setting before uninstalling.\n\nReleasing enforcement does not guarantee that every camera app will be silent. In general, the shutter sound will remain unless the ringer mode is set to silent or vibrate.\n\nRespect the privacy of the people around you and the rules where you live.</string>
+  <string name="caveats">Uninstalling this app does not undo the changes it made. Tap “Restore device default” before uninstalling.\n\nReleasing enforcement does not guarantee that every camera app will be silent. In general, the shutter sound will remain unless the ringer mode is set to silent or vibrate.</string>
   <string name="notification_changed_persistent">This setting remains after a restart. Restore it before uninstalling.</string>
   <string name="shizuku_not_running">Shizuku: not running</string>
   <string name="shizuku_not_authorized">Shizuku: permission not granted</string>
