@@ -101,7 +101,7 @@ android {
 }
 
 dependencies {
-    implementation("com.github.Link2011-Act2.Goldy:elief:811908945c0763066e04b54ee1424a208ceb87a5")
+    implementation("com.github.Link2011-Act2.Goldy:elief:976309fb973f0674c96ef463d6a25fbfd952c30b")
     // Fixed, published commit; no adjacent checkout or local Maven repository is required.
     implementation("com.github.Link2011-Act2:Pyrite:f3a757503c1932c817df64c0b4be781b45c99914")
     implementation("androidx.compose.ui:ui:1.12.0")
