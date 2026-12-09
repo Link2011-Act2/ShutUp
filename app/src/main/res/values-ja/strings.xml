@@ -111,9 +111,13 @@
   <string name="settings_title">設定</string>
   <string name="settings_developer">開発者向け</string>
   <string name="developer_ignore_version_title">バージョン比較を無視</string>
-  <string name="developer_ignore_version_description">公開日時が最新のReleaseを、同じバージョンや古いバージョンでも更新として扱います。</string>
+  <string name="developer_ignore_version_description">条件を満たす最高バージョンのReleaseを、同じバージョンや古いバージョンでも更新候補にします。</string>
   <string name="developer_ignore_interval_title">8時間のインターバルを無視</string>
   <string name="developer_ignore_interval_description">前回の確認成功時刻に関係なく、アプリの起動・復帰時に毎回確認します。</string>
+  <string name="developer_ignore_ignored_versions_title">無視済みバージョンも通知</string>
+  <string name="developer_ignore_ignored_versions_description">通知を無視する設定が適用されたバージョンも更新通知の対象にします。</string>
+  <string name="developer_current_version_override_title">比較用の現在バージョンを上書き</string>
+  <string name="developer_current_version_override_description">更新判定の比較に使う現在バージョンを一時的に変更します（実際: %1$s）。</string>
   <string name="settings_general">一般</string>
   <string name="auto_maintain_title">解除状態を維持</string>
   <string name="auto_maintain_description">シャッター音の強制が復活した場合に自動で再解除します。1時間ごとに確認します</string>
@@ -219,4 +223,5 @@
   <string name="galaxy_csc_released">解除済み</string>
   <string name="galaxy_csc_released_hint">着信音モードに従います</string>
   <string name="galaxy_legacy_restore_pending">復元待ち</string>
+    <string name="about_update_no_eligible">このチャンネルの更新はありません</string>
 </resources>

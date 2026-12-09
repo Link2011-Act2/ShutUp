@@ -16,7 +16,7 @@ import java.util.UUID
 internal class UpdateTransferRuntime(
     private val application: Application,
     private val downloader: ApkDownloader = ApkDownloader.createResumable(application, ApkDownloadConfig(
-        UPDATE_REPOSITORY, ApkSelectionPolicies.ShutUp, ApkVersionBindings.Published,
+        UPDATE_REPOSITORY, UPDATE_APK_SELECTION, ApkVersionBindings.Published,
         userAgent = "ShutUp/${installedAppVersionName(application)}")),
     private val installer: ApkInstaller = ApkInstaller.create(application),
     private val execution: UpdateTransferExecution = AndroidUpdateTransferExecution(application),
@@ -191,7 +191,7 @@ internal class UpdateTransferRuntime(
         activeTicket = ticket
         val progress = downloader.initialProgress(candidate.release)
         val enqueued = try {
-            execution.enqueue(ticket, ApkSelectionPolicies.ShutUp.select(candidate.release)?.size)
+            execution.enqueue(ticket, UPDATE_APK_SELECTION.select(candidate.release)?.size)
         } catch (cancel: CancellationException) {
             throw cancel
         } catch (_: Exception) {
@@ -338,7 +338,7 @@ internal class UpdateTransferRuntime(
     }
     private fun receiptMatches(candidate: UpdateCandidate): Boolean = receipt != null && receiptRelease?.let {
         it.id == candidate.release.id && it.tag == candidate.release.tag && it.url == candidate.release.url &&
-            ApkSelectionPolicies.ShutUp.select(candidate.release) == receipt?.asset
+            UPDATE_APK_SELECTION.select(candidate.release) == receipt?.asset
     } == true
     private suspend fun prepareReceipt(candidate: UpdateCandidate, publishReady: Boolean = true) {
         mutableState.update { it.copy(transfer = UpdateTransferState.PreparingInstall) }

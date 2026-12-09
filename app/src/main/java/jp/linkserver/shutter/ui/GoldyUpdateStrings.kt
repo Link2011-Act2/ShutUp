@@ -18,10 +18,11 @@ internal fun goldyNotificationStrings() = UpdateNotificationStrings(
     check = stringResource(R.string.about_check_updates), retry = stringResource(R.string.goldy_update_retry),
     checking = stringResource(R.string.about_update_checking), idle = stringResource(R.string.about_update_not_checked),
     upToDate = stringResource(R.string.about_update_latest), noReleases = stringResource(R.string.about_update_no_releases),
-    noEligible = stringResource(R.string.about_update_latest), unsupported = stringResource(R.string.about_update_failed),
+    noEligible = stringResource(R.string.about_update_no_eligible), unsupported = stringResource(R.string.about_update_failed),
     disabled = stringResource(R.string.about_update_not_checked), failure = stringResource(R.string.about_update_failed),
     throttled = stringResource(R.string.about_update_failed), incomplete = stringResource(R.string.goldy_update_incomplete),
-    cached = stringResource(R.string.goldy_update_cached)
+    cached = stringResource(R.string.goldy_update_cached),
+    noCompatibleApk = stringResource(R.string.goldy_update_no_apk)
 )
 
 @Composable

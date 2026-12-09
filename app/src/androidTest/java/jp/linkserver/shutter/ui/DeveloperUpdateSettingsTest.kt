@@ -31,14 +31,14 @@ class DeveloperUpdateSettingsTest {
             val installed = installedAppVersionName(context)
             assertTrue(installed.contains("IntDev"))
             val host = AppUpdatePreferences(context, prefs, prefs, installed)
-            val release = testUpdate("v$installed").release
+            val release = testUpdate("v$installed", withApk = true).release
             val state = InMemoryUpdateStateStore()
             var calls = 0
             fun engine() = Goldy.createWithSource(context, GoldyConfig(UPDATE_REPOSITORY, UPDATE_POLICY,
                 initialOptions = host.options), { calls++; ReleaseCatalog(listOf(release)) }, state)
             assertEquals(UpdateDeveloperSettings(available = true), host.developerSettings)
             assertEquals(CheckOutcome.UpToDate, engine().check())
-            host.setIgnoreVersionComparison(true)
+            host.saveDeveloperSettings(host.developerSettings.copy(ignoreVersionComparison = true))
             val restarted = AppUpdatePreferences(context, prefs, prefs, installed)
             assertEquals(UpdateDeveloperSettings(true, true, false), restarted.developerSettings)
             val preview = engine()
@@ -46,12 +46,12 @@ class DeveloperUpdateSettingsTest {
             val cachedCalls = calls
             assertTrue(engine().check() is CheckOutcome.Available)
             assertEquals(cachedCalls, calls)
-            host.setIgnoreInterval(true)
+            host.saveDeveloperSettings(host.developerSettings.copy(ignoreInterval = true))
             engine().check()
             assertEquals(cachedCalls + 1, calls)
-            host.setIgnoreVersionComparison(false)
+            host.saveDeveloperSettings(host.developerSettings.copy(ignoreVersionComparison = false))
             assertEquals(CheckOutcome.UpToDate, engine().check())
-            host.setIgnoreInterval(false)
+            host.saveDeveloperSettings(host.developerSettings.copy(ignoreInterval = false))
             val before = calls
             assertEquals(CheckOutcome.UpToDate, engine().check())
             assertEquals(before, calls)
@@ -64,11 +64,11 @@ class DeveloperUpdateSettingsTest {
         try {
             prefs.edit().putBoolean("dev_ignore_version_comparison", true)
                 .putBoolean("dev_ignore_update_interval", true).commit()
-            for (version in listOf("1.0.0", "1.0.0-Release", "1.0.0-Stable", "1.0.0-Beta")) {
+            for (version in listOf("1.0.0", "1.0.0-Release", "1.0.0-Stable", "1.0.0-Beta", "1.0.0-Release+intdev", "2.0.0-Stable-IntDev")) {
                 val store = AppUpdatePreferences(context, prefs, prefs, version)
                 assertEquals(UpdateDeveloperSettings(), store.developerSettings)
-                store.setIgnoreInterval(false)
-                store.setIgnoreVersionComparison(false)
+                store.saveDeveloperSettings(store.developerSettings.copy(ignoreInterval = false))
+                store.saveDeveloperSettings(store.developerSettings.copy(ignoreVersionComparison = false))
                 assertTrue(prefs.getBoolean("dev_ignore_update_interval", false))
                 assertTrue(prefs.getBoolean("dev_ignore_version_comparison", false))
             }
@@ -101,8 +101,8 @@ class DeveloperUpdateSettingsTest {
             compose.setContent {
                 ShutterTheme {
                     ShutterNavigation(ShutterUiState(), {}, {}, {}, {}, developerSettings = settings,
-                        onIgnoreVersionComparisonChange = { store.setIgnoreVersionComparison(it); settings = store.developerSettings },
-                        onIgnoreIntervalChange = { store.setIgnoreInterval(it); settings = store.developerSettings })
+                        onIgnoreVersionComparisonChange = { store.saveDeveloperSettings(store.developerSettings.copy(ignoreVersionComparison = it)); settings = store.developerSettings },
+                        onIgnoreIntervalChange = { store.saveDeveloperSettings(store.developerSettings.copy(ignoreInterval = it)); settings = store.developerSettings })
                 }
             }
             compose.onNodeWithContentDescription(text(R.string.settings_title)).performClick()

@@ -13,6 +13,7 @@ import jp.linkserver.goldy.compose.*
 import jp.linkserver.shutter.R
 import jp.linkserver.shutter.detectReleaseChannel
 import jp.linkserver.shutter.displayVersion
+import jp.linkserver.shutter.update.UPDATE_APK_SELECTION
 import jp.linkserver.shutter.update.UpdateDownloadState
 import jp.linkserver.shutter.update.transferIdentity
 import jp.linkserver.goldy.compose.UpdateOverviewScreen as EliefOverviewScreen
@@ -45,7 +46,7 @@ internal fun UpdateOverviewContent(candidate: UpdateCandidate?, download: Update
         return
     }
     EliefOverviewScreen(
-        state = UpdateUiState(candidate, apkAvailable = release?.let { ApkSelectionPolicies.ShutUp.select(it) != null } == true,
+        state = UpdateUiState(candidate, apkAvailable = release?.let { UPDATE_APK_SELECTION.select(it) != null } == true,
             transfer = transfer, message = if (paused != null) null else if (download.restoring && candidate == null)
                 stringResource(R.string.goldy_update_loading) else feedback ?: download.message.takeUnless {
                 active && download.transfer is UpdateTransferState.Failed
@@ -54,7 +55,7 @@ internal fun UpdateOverviewContent(candidate: UpdateCandidate?, download: Update
         strings = strings, channelLabel = release?.let { updateChannelLabel(it.tag, it.prerelease) }.orEmpty(),
         header = {
             header()
-            release?.let { ApkSelectionPolicies.ShutUp.select(it) }?.let { asset ->
+            release?.let { UPDATE_APK_SELECTION.select(it) }?.let { asset ->
                 Text(stringResource(R.string.update_asset_name, asset.name), style = MaterialTheme.typography.bodySmall)
             }
         },

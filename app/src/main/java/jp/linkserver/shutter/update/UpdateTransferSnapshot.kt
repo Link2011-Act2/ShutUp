@@ -14,7 +14,9 @@ internal object UpdateTransferSnapshot {
             .put("url", asset.downloadUrl).put("size", asset.size ?: JSONObject.NULL).put("digest", asset.digest ?: JSONObject.NULL)) }
         val raw = JSONObject().put("schema", 1).put("id", release.id).put("tag", release.tag).put("name", release.name)
             .put("url", release.url).put("notes", release.notes).put("prerelease", release.prerelease)
-            .put("published", release.publishedAt?.toString() ?: JSONObject.NULL).put("assets", assets).toString()
+            .put("published", release.publishedAt?.toString() ?: JSONObject.NULL)
+            .put("catalogComplete", candidate.catalogComplete)
+            .put("assets", assets).toString()
         decode(raw) // Reject invalid snapshots before scheduling, as well as during restoration.
         return raw
     }
@@ -38,8 +40,8 @@ internal object UpdateTransferSnapshot {
         val release = GitHubRelease(id, tag, name = json.getString("name"), notes = json.getString("notes"), url = url,
             prerelease = json.getBoolean("prerelease"), assets = assets,
             publishedAt = if (json.isNull("published")) null else Instant.parse(json.getString("published")))
-        require(ApkSelectionPolicies.ShutUp.select(release) != null)
-        return UpdateCandidate(release)
+        require(UPDATE_APK_SELECTION.select(release) != null)
+        return UpdateCandidate(release, catalogComplete = json.optBoolean("catalogComplete", false))
     }
     private fun requireGithubUrl(value: String, kind: String) {
         require(value.length <= 8192 && value.none(Char::isISOControl))

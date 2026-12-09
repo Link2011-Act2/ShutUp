@@ -90,7 +90,7 @@ class GoldyTransferIntegrationTest {
         }
         return ApkDownloader::class.java.getConstructor(ApkDownloadConfig::class.java, File::class.java,
             ApkInspector::class.java, transportType).newInstance(ApkDownloadConfig(UPDATE_REPOSITORY,
-            ApkSelectionPolicies.ShutUp, ApkVersionBindings.Published, maxAttempts = 1), directory, AndroidApkInspector(app), transport)
+            UPDATE_APK_SELECTION, ApkVersionBindings.Published, maxAttempts = 1), directory, AndroidApkInspector(app), transport)
     }
     private fun model(downloader: ApkDownloader): UpdateDownloadViewModel {
         lateinit var model: UpdateDownloadViewModel

@@ -66,7 +66,8 @@ internal fun ShutterApp(shutter: ShutterViewModel, showUninstallReminder: Boolea
         offerPending && !showUninstallReminder, shutter::respondToAutoMaintainOffer,
         warningDeveloperSettings, shutter::setForceSamsung, shutter::setForceNonMainUser,
         galaxySettings, shutter::setGalaxyAudioPolicy, shutter::setEmulateCsc, downloads,
-        openTransferRequest, onTransferRequestConsumed)
+        openTransferRequest, onTransferRequestConsumed,
+        { updates?.setIgnoreIgnoredVersions(it) }, { updates?.setCurrentVersionOverride(it) })
     if (state.releaseConfirmationPending && !state.working && !showUninstallReminder) {
         SamsungUserWarningDialog(shutter::cancelReleaseConfirmation) { remember ->
             shutter.confirmRelease(remember)?.let(onConfirmedRelease)
@@ -102,7 +103,9 @@ internal fun ShutterNavigation(
     onGalaxyAudioPolicyChange: (Boolean) -> Unit = {},
     onEmulateCscChange: (Boolean) -> Unit = {},
     downloads: UpdateDownloadViewModel? = null,
-    openTransferRequest: Boolean = false, onTransferRequestConsumed: () -> Unit = {}
+    openTransferRequest: Boolean = false, onTransferRequestConsumed: () -> Unit = {},
+    onIgnoreIgnoredVersionsChange: (Boolean) -> Unit = {},
+    onCurrentVersionOverrideChange: (String) -> Unit = {}
 ) {
     var screen by rememberSaveable { mutableStateOf("home") }
     if (downloads != null && screen == "update") {
@@ -147,10 +150,11 @@ internal fun ShutterNavigation(
                 onIgnoreVersionComparisonChange, onIgnoreIntervalChange,
                 autoMaintainState, onAutoMaintainChange,
                 warningDeveloperSettings, onForceSamsungChange, onForceNonMainUserChange,
-                galaxySettings, onGalaxyAudioPolicyChange, state, onRestore, onEmulateCscChange)
+                galaxySettings, onGalaxyAudioPolicyChange, state, onRestore, onEmulateCscChange,
+                onIgnoreIgnoredVersionsChange, onCurrentVersionOverrideChange)
             "about" -> AboutScreen(back, { screen = "licenses" }, onCheckUpdates, openUpdate,
                 downloads?.state?.collectAsStateWithLifecycle()?.value?.let { it.hasTransfer || it.restoring } == true,
-                updateState.availableUpdate)
+                updateState)
             "update" -> if (downloads != null) UpdateOverviewScreen(updateState.availableUpdate, back, downloads)
                 else UpdateOverviewScreen(updateState.availableUpdate, back)
             "licenses" -> OssLicensesScreen(back)
@@ -215,7 +219,9 @@ internal fun SettingsScreen(onBack: () -> Unit, onAbout: () -> Unit,
     onGalaxyAudioPolicyChange: (Boolean) -> Unit = {},
     shutterState: ShutterUiState = ShutterUiState(),
     onRestore: () -> Unit = {},
-    onEmulateCscChange: (Boolean) -> Unit = {}) {
+    onEmulateCscChange: (Boolean) -> Unit = {},
+    onIgnoreIgnoredVersionsChange: (Boolean) -> Unit = {},
+    onCurrentVersionOverrideChange: (String) -> Unit = {}) {
     val context = LocalContext.current
     ScreenScaffold(stringResource(R.string.settings_title), onBack) { padding ->
         Column(Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 18.dp),
@@ -235,10 +241,11 @@ internal fun SettingsScreen(onBack: () -> Unit, onAbout: () -> Unit,
             }
             if (galaxySettings.available) GalaxyControlSettingsSection(galaxySettings, shutterState.working,
                 shutterState.hasChange, shutterState.canRestore, onRestore, onGalaxyAudioPolicyChange)
-            if (developerSettings.available) {
+            if (developerSettings.available || warningDeveloperSettings.available) {
                 DeveloperUpdateSettingsSection(developerSettings,
                     onIgnoreVersionComparisonChange, onIgnoreIntervalChange,
-                    warningDeveloperSettings, onForceSamsungChange, onForceNonMainUserChange, shutterState.working, onEmulateCscChange)
+                    warningDeveloperSettings, onForceSamsungChange, onForceNonMainUserChange, shutterState.working, onEmulateCscChange,
+                    onIgnoreIgnoredVersionsChange, onCurrentVersionOverrideChange)
             }
         }
     }

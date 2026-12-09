@@ -59,7 +59,7 @@ internal fun rangeApkDownloader(app: Application): ApkDownloader {
         } catch(error: Throwable) { socket.close(); throw error }
     }
     return ApkDownloader::class.java.getConstructor(ApkDownloadConfig::class.java, File::class.java,
-        ApkInspector::class.java, base).newInstance(ApkDownloadConfig(UPDATE_REPOSITORY, ApkSelectionPolicies.ShutUp,
+        ApkInspector::class.java, base).newInstance(ApkDownloadConfig(UPDATE_REPOSITORY, UPDATE_APK_SELECTION,
             ApkVersionBindings.Published, maxAttempts=1), File(app.filesDir,"goldy-range-test").apply { mkdirs() }, AndroidApkInspector(app), transport).also { downloader ->
                 ApkDownloader::class.java.getDeclaredField("completionDirectory").apply { isAccessible = true }
                     .set(downloader, File(app.cacheDir, "goldy-apks"))

@@ -53,7 +53,7 @@ internal fun selfApkDownloader(app: Application, chunkDelay: Long = 0): ApkDownl
     }
     return ApkDownloader::class.java.getConstructor(ApkDownloadConfig::class.java, File::class.java,
         ApkInspector::class.java, transportType).newInstance(ApkDownloadConfig(UPDATE_REPOSITORY,
-        ApkSelectionPolicies.ShutUp, ApkVersionBindings.Published, maxAttempts = 1),
+        UPDATE_APK_SELECTION, ApkVersionBindings.Published, maxAttempts = 1),
         File(app.cacheDir, "goldy-apks").apply { mkdirs() }, AndroidApkInspector(app), transport)
 }
 

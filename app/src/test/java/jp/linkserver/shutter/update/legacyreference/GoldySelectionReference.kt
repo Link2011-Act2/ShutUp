@@ -22,7 +22,7 @@ import java.net.URLEncoder
 import jp.linkserver.goldy.GitHubRelease as GoldRelease
 
 internal fun shutUpGoldyConfig(installed: String) = GoldyConfig(
-    GitHubRepository("Link2011-Act2", "ShutUp"), UpdatePolicies.shutUp(),
+    UPDATE_REPOSITORY, UPDATE_POLICY,
     userAgent = "ShutUp/$installed"
 )
 
@@ -59,10 +59,9 @@ internal fun selectWithGoldy(releases: List<GitHubRelease>, installed: String,
     ignoreVersionComparison: Boolean): GitHubRelease? {
     val preview = ignoreVersionComparison && isIntDevUpdateBuild(installed)
     if (!preview) require(compareReleaseVersions(installed, installed) != null) { "Unrecognized installed version" }
-    // ShutUp deliberately checks the first 100 releases; keep that selection window.
     val result = ReleaseSelector.select(
         ReleaseCatalog(releases.mapIndexed { index, release -> release.toGoldyRelease(index.toLong() + 1) }),
-        InstalledVersion(installed, 0), UpdatePolicies.shutUp(),
+        InstalledVersion(installed, 0), UPDATE_POLICY,
         RuntimeOptions(developer = DeveloperOptions(ignoreVersionComparison = preview)))
     val candidate = (result as? CheckOutcome.Available)?.update ?: return null
     return releases[candidate.release.id.toInt() - 1].copy(intermediateNotes =

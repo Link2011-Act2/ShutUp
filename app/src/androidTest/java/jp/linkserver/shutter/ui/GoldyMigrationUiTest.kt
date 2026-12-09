@@ -15,7 +15,7 @@ import org.junit.Test
 
 class GoldyMigrationUiTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
-    private val release = testUpdate()
+    private val release = testUpdate(withApk = true)
 
     @Test fun legacyPreferenceKeysAndCacheSurviveFreshRepositoryWithoutRenotifying() = runBlocking {
         val context = InstrumentationRegistry.getInstrumentation().targetContext

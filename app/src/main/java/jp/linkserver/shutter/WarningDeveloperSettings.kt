@@ -2,7 +2,6 @@ package jp.linkserver.shutter
 
 import android.content.Context
 import android.content.SharedPreferences
-import jp.linkserver.shutter.update.isIntDevUpdateBuild
 
 /** One recognized environment for app behavior, separate from the actual SettingsProvider user. */
 internal data class WarningDeveloperSettings(
@@ -26,7 +25,7 @@ internal class WarningDeveloperPreferences(
     private val installedVersion: String = installedAppVersionName(context)
 ) {
     val simulationConsent = SamsungUserWarningPreferences(context, prefs)
-    fun load() = if (isIntDevUpdateBuild(installedVersion)) WarningDeveloperSettings(
+    fun load() = if (detectReleaseChannel(installedVersion) == "IntDev") WarningDeveloperSettings(
         available = true,
         forceSamsung = prefs.getBoolean("forceSamsung", false),
         forceNonMainUser = prefs.getBoolean("forceNonMainUser", false),
@@ -34,7 +33,7 @@ internal class WarningDeveloperPreferences(
     ) else WarningDeveloperSettings()
 
     fun save(settings: WarningDeveloperSettings) {
-        if (!isIntDevUpdateBuild(installedVersion)) return
+        if (detectReleaseChannel(installedVersion) != "IntDev") return
         // Reset only the simulated consent so developers can repeat the first-release flow.
         simulationConsent.save(SamsungUserConsent())
         check(prefs.edit().putBoolean("forceSamsung", settings.forceSamsung)

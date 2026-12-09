@@ -10,7 +10,7 @@ import java.security.MessageDigest
 
 /** Identifies the pinned catalog/asset snapshot for presentation; never authenticates an APK. */
 internal fun transferIdentity(candidate: UpdateCandidate?): String? = candidate?.release?.let { release ->
-    val asset = ApkSelectionPolicies.ShutUp.select(release)
+    val asset = UPDATE_APK_SELECTION.select(release)
     val digest = MessageDigest.getInstance("SHA-256")
     listOf(release.id.toString(), release.tag, release.url, asset?.id?.toString(), asset?.downloadUrl,
         asset?.size?.toString(), asset?.digest).forEach { value ->

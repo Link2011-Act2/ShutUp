@@ -111,9 +111,13 @@
   <string name="settings_title">Settings</string>
   <string name="settings_developer">Developer options</string>
   <string name="developer_ignore_version_title">Ignore version comparison</string>
-  <string name="developer_ignore_version_description">Always treat the most recently published release as an update, even with the same or an older version.</string>
+  <string name="developer_ignore_version_description">Allow the highest eligible release to be selected as an update, even with the same or an older version.</string>
   <string name="developer_ignore_interval_title">Ignore the 8-hour interval</string>
   <string name="developer_ignore_interval_description">Check on every app launch or resume, regardless of when the previous check succeeded.</string>
+  <string name="developer_ignore_ignored_versions_title">Notify ignored versions</string>
+  <string name="developer_ignore_ignored_versions_description">Include versions previously marked as ignored in update notifications.</string>
+  <string name="developer_current_version_override_title">Override current version</string>
+  <string name="developer_current_version_override_description">Temporarily use this version for update comparison (installed: %1$s).</string>
   <string name="settings_general">General</string>
   <string name="auto_maintain_title">Maintain released state</string>
   <string name="auto_maintain_description">Automatically release shutter sound enforcement if it returns. Checks every hour.</string>
@@ -220,4 +224,5 @@
   <string name="galaxy_csc_released">Released</string>
   <string name="galaxy_csc_released_hint">Follows the ringer mode.</string>
   <string name="galaxy_legacy_restore_pending">Restore pending</string>
+    <string name="about_update_no_eligible">No releases match this update channel.</string>
 </resources>

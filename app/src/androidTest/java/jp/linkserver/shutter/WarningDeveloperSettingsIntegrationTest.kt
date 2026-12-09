@@ -48,6 +48,8 @@ class WarningDeveloperSettingsIntegrationTest {
             assertEquals(SamsungUserConsent(), store.simulationConsent.load())
             assertEquals(realConsent, real.load())
             assertEquals(WarningDeveloperSettings(true, false, true), store.load())
+            assertTrue(WarningDeveloperPreferences(context, prefs, "1.0-Release-IntDev").load().available)
+            assertFalse(jp.linkserver.shutter.update.isIntDevUpdateBuild("1.0-Release-IntDev"))
             for (version in listOf("1.1.0", "1.1.0-Beta", "1.1.0-Stable")) {
                 val unavailable = WarningDeveloperPreferences(context, prefs, version)
                 assertEquals(WarningDeveloperSettings(), unavailable.load())

@@ -11,7 +11,13 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 internal val UPDATE_REPOSITORY = GitHubRepository("Link2011-Act2", "ShutUp")
-internal val UPDATE_POLICY = UpdatePolicies.shutUp()
+internal val UPDATE_APK_SELECTION = ApkSelectionPolicies.singleOrMatching {
+    it.name.startsWith("shutup_", ignoreCase = true)
+}
+internal val UPDATE_POLICY = UpdatePolicy(
+    id = "shutup-v3",
+    apkSelection = UPDATE_APK_SELECTION
+)
 
 /** Host settings only. Update catalogs, intervals and ignored-tag sets belong to Goldy. */
 internal class AppUpdatePreferences(
@@ -24,18 +30,45 @@ internal class AppUpdatePreferences(
     private fun flag(key: String, default: Boolean = false) = runCatching {
         if (settings.contains(key)) settings.getBoolean(key, default) else legacy.getBoolean(key, default)
     }.getOrDefault(default)
-    val developerSettings get() = resolveUpdateDeveloperSettings(installedVersion,
-        flag("dev_ignore_version_comparison"), flag("dev_ignore_update_interval"))
-    val options get() = RuntimeOptions(
+    private fun text(key: String) = runCatching {
+        settings.getString(key, null).orEmpty()
+    }.getOrDefault("")
+    val developerSettings get() = resolveUpdateDeveloperSettings(
+        installedVersion = installedVersion,
+        ignoreVersionComparison = flag("dev_ignore_version_comparison"),
+        ignoreInterval = flag("dev_ignore_update_interval"),
+        ignoreIgnoredVersions = flag("dev_ignore_ignored_versions"),
+        currentVersionOverride = text("dev_current_version_override")
+    )
+    val options get() = optionsFor(developerSettings)
+    fun optionsFor(developerSettings: UpdateDeveloperSettings) = RuntimeOptions(
         automaticChecksEnabled = flag("automatic_checks_enabled", true),
         notificationsEnabled = flag("notifications_enabled", true),
-        developer = DeveloperOptions(developerSettings.ignoreVersionComparison, developerSettings.ignoreInterval))
+        developer = DeveloperOptions(
+            ignoreVersionComparison = developerSettings.ignoreVersionComparison,
+            ignoreCheckInterval = developerSettings.ignoreInterval,
+            currentVersionOverride = developerSettings.currentVersionOverride.takeIf { it.isNotEmpty() },
+            ignoreIgnoredVersions = developerSettings.ignoreIgnoredVersions
+        )
+    )
     val hiddenBannerTag: String? get() = settings.getString("hidden_banner_tag", null)
-    fun setIgnoreVersionComparison(value: Boolean) {
-        if (developerSettings.available) check(settings.edit().putBoolean("dev_ignore_version_comparison", value).commit())
+    fun saveDeveloperSettings(value: UpdateDeveloperSettings) {
+        val previous = developerSettings
+        if (!previous.available) return
+        if (!writeDeveloperSettings(value)) {
+            // SharedPreferences changes its in-memory map even when the disk write fails.
+            writeDeveloperSettings(previous)
+            error("Could not save update settings")
+        }
     }
-    fun setIgnoreInterval(value: Boolean) {
-        if (developerSettings.available) check(settings.edit().putBoolean("dev_ignore_update_interval", value).commit())
+    private fun writeDeveloperSettings(value: UpdateDeveloperSettings): Boolean {
+        return settings.edit().apply {
+            putBoolean("dev_ignore_version_comparison", value.ignoreVersionComparison)
+            putBoolean("dev_ignore_update_interval", value.ignoreInterval)
+            putBoolean("dev_ignore_ignored_versions", value.ignoreIgnoredVersions)
+            if (value.currentVersionOverride.isBlank()) remove("dev_current_version_override")
+            else putString("dev_current_version_override", value.currentVersionOverride.trim())
+        }.commit()
     }
     fun rememberHiddenBanner(tag: String?) {
         check(settings.edit().putString("hidden_banner_tag", tag).commit())

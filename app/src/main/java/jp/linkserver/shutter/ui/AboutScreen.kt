@@ -1,5 +1,7 @@
 package jp.linkserver.shutter.ui
 
+import jp.linkserver.goldy.compose.notificationStatus
+
 import jp.linkserver.shutter.TrickuildMetadata
 
 import androidx.compose.foundation.layout.*
@@ -35,7 +37,7 @@ import kotlinx.coroutines.launch
 internal fun AboutScreen(onBack: () -> Unit, onOssLicenses: () -> Unit,
     onCheckUpdates: suspend () -> CheckOutcome, onUpdateAvailable: () -> Unit,
     hasPendingInstallRequests: Boolean = false,
-    availableUpdate: jp.linkserver.goldy.UpdateCandidate? = null) {
+    updateState: jp.linkserver.goldy.GoldyState = jp.linkserver.goldy.GoldyState()) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val versionName = BuildConfig.VERSION_NAME
@@ -57,32 +59,17 @@ internal fun AboutScreen(onBack: () -> Unit, onOssLicenses: () -> Unit,
     var showChannel by rememberSaveable { mutableStateOf(false) }
     var showVersion by rememberSaveable { mutableStateOf(false) }
     var checking by remember { mutableStateOf(false) }
-    var updateResult by rememberSaveable { mutableStateOf("unchecked") }
-    var latestTag by rememberSaveable { mutableStateOf("") }
-
+    val availableUpdate = updateState.availableUpdate
+    val labels = goldyNotificationStrings()
+    val busy = checking || updateState.checking
+    val updateStatus = notificationStatus(updateState.copy(checking = busy), labels.copy(
+        available = availableUpdate?.let { stringResource(R.string.about_update_available, displayVersion(it.release.tag)) } ?: labels.available
+    ))
     fun checkUpdates() {
-        if (checking) return
+        if (busy) return
         checking = true
         scope.launch {
-            try {
-                val result = onCheckUpdates()
-                val candidate = when (result) {
-                    is CheckOutcome.Available -> result.update
-                    is CheckOutcome.Incomplete -> result.update
-                    else -> null
-                }
-                latestTag = candidate?.release?.tag.orEmpty()
-                updateResult = when {
-                    candidate != null -> "available"
-                    result is CheckOutcome.Failure || result is CheckOutcome.Throttled -> "failed"
-                    result == CheckOutcome.NoPublishedReleases -> "none"
-                    else -> "latest"
-                }
-            } catch (error: CancellationException) {
-                throw error
-            } finally {
-                checking = false
-            }
+            try { onCheckUpdates() } finally { checking = false }
         }
     }
 
@@ -118,21 +105,12 @@ internal fun AboutScreen(onBack: () -> Unit, onOssLicenses: () -> Unit,
                 Text(stringResource(R.string.about_updates_title), Modifier.semantics { heading() },
                     style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.primary)
-                val updateStatus = when {
-                    checking -> stringResource(R.string.about_update_checking)
-                    updateResult == "none" -> stringResource(R.string.about_update_no_releases)
-                    updateResult == "unknown" -> stringResource(R.string.about_update_unknown_version, displayVersion(latestTag))
-                    updateResult == "available" -> stringResource(R.string.about_update_available, displayVersion(latestTag))
-                    updateResult == "latest" -> stringResource(R.string.about_update_latest)
-                    updateResult == "failed" -> stringResource(R.string.about_update_failed)
-                    else -> stringResource(R.string.about_update_not_checked)
-                }
                 val canOpenUpdate = availableUpdate != null || hasPendingInstallRequests
                 AboutUpdateCard(stringResource(R.string.about_updates_body),
-                    availableUpdate?.let { stringResource(R.string.about_update_available, displayVersion(it.release.tag)) } ?: updateStatus,
+                    updateStatus,
                     stringResource(if (canOpenUpdate) R.string.goldy_update_view else R.string.about_check_updates),
                     { if (canOpenUpdate) onUpdateAvailable() else checkUpdates() },
-                    checking = checking && !canOpenUpdate, hasResult = updateResult != "unchecked" || canOpenUpdate)
+                    checking = busy && !canOpenUpdate, hasResult = updateState.lastOutcome != null || canOpenUpdate)
             }
             AboutActionGroup(listOf(
                 AboutAction("support", stringResource(R.string.about_support_title),

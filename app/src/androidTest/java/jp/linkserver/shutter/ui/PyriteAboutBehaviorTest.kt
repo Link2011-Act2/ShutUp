@@ -20,9 +20,10 @@ class PyriteAboutBehaviorTest {
         var pending = CompletableDeferred<CheckOutcome>()
         var requests = 0
         var navigations = 0
+        var lastOutcome by mutableStateOf<CheckOutcome?>(null)
         var available: UpdateCandidate? by mutableStateOf(null)
         compose.setContent { ShutterTheme {
-            AboutScreen({}, {}, { requests++; pending.await().also { if(it is CheckOutcome.Available) available=it.update } }, { navigations++ }, availableUpdate=available)
+            AboutScreen({}, {}, { requests++; pending.await().also { lastOutcome=it; if(it is CheckOutcome.Available) available=it.update } }, { navigations++ }, updateState = jp.linkserver.goldy.GoldyState(availableUpdate = available, lastOutcome = lastOutcome))
         } }
         val check = compose.onNodeWithText(text(R.string.about_check_updates))
         check.performScrollTo().performClick().assertIsNotEnabled()

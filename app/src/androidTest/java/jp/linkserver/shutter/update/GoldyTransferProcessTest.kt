@@ -34,7 +34,7 @@ class GoldyTransferProcessTest {
     private fun model(onLaunch: (Intent) -> Unit): UpdateDownloadViewModel {
         lateinit var model: UpdateDownloadViewModel
         instrumentation.runOnMainSync { model = transferTestModel(app,
-            ApkDownloader.create(app, ApkDownloadConfig(UPDATE_REPOSITORY, ApkSelectionPolicies.ShutUp, ApkVersionBindings.Published)), installer, onLaunch) }
+            ApkDownloader.create(app, ApkDownloadConfig(UPDATE_REPOSITORY, UPDATE_APK_SELECTION, ApkVersionBindings.Published)), installer, onLaunch) }
         waitFor { !model.state.value.restoring }
         return model
     }
