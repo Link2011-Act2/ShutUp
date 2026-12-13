@@ -31,7 +31,7 @@ class GoldyActivityRestorationTest {
             originalGold = store.read()
             val info = context.packageManager.getPackageInfo(context.packageName, 0)
             val installed = InstalledVersion(requireNotNull(info.versionName), info.longVersionCode)
-            val candidate = testUpdate()
+            val candidate = testUpdate(withApk = true)
             store.write(StoredUpdateState(UpdateCache(UPDATE_REPOSITORY, UPDATE_POLICY.id, installed,
                 installed.name, false, ReleaseCatalog(listOf(candidate.release) + candidate.intermediateReleases), System.currentTimeMillis())))
             settings.edit().clear().commit()

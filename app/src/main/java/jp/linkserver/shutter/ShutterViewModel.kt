@@ -129,7 +129,8 @@ class ShutterViewModel private constructor(
             }
         }
         if (listenToShizuku) {
-            Shizuku.addBinderReceivedListenerSticky(received)
+            // MainActivity.onResume performs the initial check, including after recreation.
+            Shizuku.addBinderReceivedListener(received)
             Shizuku.addBinderDeadListener(dead)
             Shizuku.addRequestPermissionResultListener(permission)
         }
@@ -146,19 +147,20 @@ class ShutterViewModel private constructor(
     fun refresh() {
         if (cleared || permissionRequest.state.value.requesting) return
         val status = statusSource()
-        mutableState.update { it.copy(status = status) }
         if (status != ShutterSound.Status.READY) {
             ++queryGeneration
-            mutableState.update { it.copy(current = null, checking = false,
+            mutableState.update { it.copy(status = status, current = null, checking = false,
                 error = if (permissionRequest.state.value.failure != null) it.error else "") }
             return
         }
         permissionRequest.clearFailure()
-        // Sticky Binder notifications, onResume and button taps share this check.
-        // A duplicate must not invalidate the callback that will report its failure.
-        if (state.value.working) return
+        // Recheck availability even during an operation, but keep its callback and errors.
+        if (state.value.working) {
+            if (state.value.status != status) mutableState.update { it.copy(status = status) }
+            return
+        }
         val generation = ++queryGeneration
-        mutableState.update { it.copy(checking = true, error = "") }
+        mutableState.update { it.copy(status = status, checking = true, error = "") }
         querySource query@{ result ->
             if (cleared || generation != queryGeneration || state.value.busy) return@query
             result.onSuccess { config ->

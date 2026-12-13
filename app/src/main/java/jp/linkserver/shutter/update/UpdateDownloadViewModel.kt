@@ -9,16 +9,26 @@ import java.nio.ByteBuffer
 import java.security.MessageDigest
 
 /** Identifies the pinned catalog/asset snapshot for presentation; never authenticates an APK. */
-internal fun transferIdentity(candidate: UpdateCandidate?): String? = candidate?.release?.let { release ->
-    val asset = UPDATE_APK_SELECTION.select(release)
+internal fun transferIdentity(candidate: UpdateCandidate?): String? = candidate?.release?.let {
+    transferIdentity(it, UPDATE_APK_SELECTION.select(it))
+}
+
+internal fun transferIdentity(release: GitHubRelease, asset: GitHubAsset?): String {
     val digest = MessageDigest.getInstance("SHA-256")
-    listOf(release.id.toString(), release.tag, release.url, asset?.id?.toString(), asset?.downloadUrl,
-        asset?.size?.toString(), asset?.digest).forEach { value ->
+    val length = ByteBuffer.allocate(4)
+    fun field(value: String?) {
         val bytes = value?.toByteArray(Charsets.UTF_8)
-        digest.update(ByteBuffer.allocate(4).putInt(bytes?.size ?: -1).array())
+        digest.update(length.putInt(0, bytes?.size ?: -1).array())
         if (bytes != null) digest.update(bytes)
     }
-    digest.digest().joinToString("") { "%02x".format(it.toInt() and 255) }
+    field(release.id.toString())
+    field(release.tag)
+    field(release.url)
+    field(asset?.id?.toString())
+    field(asset?.downloadUrl)
+    field(asset?.size?.toString())
+    field(asset?.digest)
+    return digest.digest().toHexString()
 }
 
 internal data class UpdateDownloadState(

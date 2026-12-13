@@ -6,9 +6,12 @@ import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
 import androidx.test.platform.app.InstrumentationRegistry
+import jp.linkserver.goldy.CheckOutcome
+import jp.linkserver.goldy.GoldyState
 import jp.linkserver.shutter.BuildConfig
 import jp.linkserver.shutter.R
 import jp.linkserver.shutter.TrickuildMetadata
@@ -41,11 +44,15 @@ class PyriteMigrationTest {
 
     private fun verify(dark: Boolean, dynamic: Boolean, fontScale: Float = 1f) {
         val prefix = "${if (dark) "dark" else "light"}-${if (dynamic) "dynamic" else "static"}${if (fontScale > 1f) "-large" else ""}"
+        val updates = mutableStateOf(GoldyState())
         compose.setContent {
             val density = LocalDensity.current
             CompositionLocalProvider(LocalDensity provides Density(density.density, fontScale)) {
                 ShutterTheme(darkTheme = dark, dynamicColor = dynamic) {
-                    ShutterNavigation(ShutterUiState(), {}, {}, {}, {})
+                    ShutterNavigation(ShutterUiState(), {}, {}, {}, {}, updateState = updates.value,
+                        onCheckUpdates = {
+                            CheckOutcome.UpToDate.also { updates.value = GoldyState(lastOutcome = it) }
+                        })
                 }
             }
         }
@@ -74,6 +81,7 @@ class PyriteMigrationTest {
         compose.onNodeWithTag("version_details_personality").performScrollTo().assertIsDisplayed()
         compose.onNodeWithTag("version_details_build").performScrollTo().assertTextEquals(TrickuildMetadata.BUILD_NUMBER)
         compose.onNodeWithText(text(android.R.string.ok)).performClick()
+        compose.onNodeWithText(text(R.string.about_update_latest)).assertDoesNotExist()
         compose.onNodeWithText(text(R.string.about_check_updates)).performScrollTo().performClick()
         compose.onNodeWithText(text(R.string.about_update_latest)).assertExists()
         capture("$prefix-update-result")

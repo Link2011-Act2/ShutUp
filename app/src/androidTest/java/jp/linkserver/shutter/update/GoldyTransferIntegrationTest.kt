@@ -2,6 +2,7 @@ package jp.linkserver.shutter.update
 
 import android.app.Application
 import android.content.Intent
+import android.content.SharedPreferences
 import androidx.test.platform.app.InstrumentationRegistry
 import jp.linkserver.goldy.*
 import jp.linkserver.goldy.compose.UpdateAction
@@ -113,6 +114,106 @@ class GoldyTransferIntegrationTest {
         }
     }
 
+    @Test fun damagedQueueSnapshotReleasesNetworkObserverWithoutDownloading() = runBlocking<Unit> {
+        val ticket = "corrupt-queued-snapshot"
+        assertTrue(ledger.edit().putString("transfer_snapshot", UpdateTransferSnapshot.encode(candidate()))
+            .putString("transfer_ticket", ticket).putString("transfer_phase", "enqueued").commit())
+        val observing = CompletableDeferred<Unit>()
+        val stopped = CompletableDeferred<Unit>()
+        val execution = object : UpdateTransferExecution {
+            override suspend fun enqueue(ticket: String, size: Long?) = error("Unexpected reschedule")
+            override suspend fun cancel() = Unit
+            override suspend fun isEnqueued(ticket: String) = true
+            override fun observeNetworkWait() = kotlinx.coroutines.flow.flow<Boolean> {
+                observing.complete(Unit)
+                try { awaitCancellation() } finally { stopped.complete(Unit) }
+            }
+        }
+        val runtime = UpdateTransferRuntime(app, downloader(own), installer, execution) { launches.add(it) }
+        runtime.awaitInitialization()
+        assertTrue(runtime.state.value.transfer is UpdateTransferState.Queued)
+        withTimeout(10_000) { observing.await() }
+        runtime.runScheduledTransfer("obsolete-ticket")
+        assertFalse(stopped.isCompleted)
+        assertTrue(runtime.hasScheduledTicket(ticket))
+        assertTrue(ledger.edit().putString("transfer_snapshot", "{").commit())
+        runtime.runScheduledTransfer(ticket)
+        withTimeout(10_000) { stopped.await() }
+        assertTrue(runtime.state.value.transfer is UpdateTransferState.Failed)
+        assertFalse(runtime.hasScheduledTicket(ticket))
+        assertFalse(ledger.contains("transfer_ticket"))
+        assertTrue(launches.isEmpty())
+        assertTrue(newFiles().isEmpty())
+    }
+
+    @Test fun cancelledTransferStaysCancelledAfterASlowFailureWriteAndRestart() =
+        cancelDuringWrite(starting = false)
+
+    @Test fun cancelDuringStartCommitNeverEntersDownloading() =
+        cancelDuringWrite(starting = true)
+
+    private fun cancelDuringWrite(starting: Boolean) = runBlocking<Unit> {
+        val ticket = if (starting) "slow-start" else "slow-failure"
+        assertTrue(ledger.edit().putString("transfer_snapshot", UpdateTransferSnapshot.encode(candidate()))
+            .putString("transfer_ticket", ticket).putString("transfer_phase", "enqueued").commit())
+        val hold = java.util.concurrent.atomic.AtomicBoolean()
+        val writing = CompletableDeferred<Unit>()
+        val finish = java.util.concurrent.CountDownLatch(1)
+        val delayed = object : SharedPreferences by ledger {
+            override fun edit(): SharedPreferences.Editor {
+                val editor = ledger.edit()
+                return object : SharedPreferences.Editor by editor {
+                    override fun commit(): Boolean {
+                        if (hold.compareAndSet(true, false)) {
+                            writing.complete(Unit)
+                            check(finish.await(10, java.util.concurrent.TimeUnit.SECONDS))
+                        }
+                        return editor.commit()
+                    }
+                }
+            }
+        }
+        val host = object : Application() {
+            init { attachBaseContext(app) }
+            override fun getSharedPreferences(name: String?, mode: Int): SharedPreferences =
+                if (name == "goldy_transfer_state") delayed else super.getSharedPreferences(name, mode)
+        }
+        val execution = object : UpdateTransferExecution {
+            override suspend fun enqueue(ticket: String, size: Long?) = error("Unexpected reschedule")
+            override suspend fun cancel() = Unit
+            override suspend fun isEnqueued(ticket: String) = true
+        }
+        fun runtime() = UpdateTransferRuntime(host, downloader(own), installer, execution) { launches.add(it) }
+        val transfer = runtime()
+        transfer.awaitInitialization()
+        assertTrue(transfer.hasScheduledTicket(ticket))
+        val downloading = CompletableDeferred<Unit>()
+        val observer = launch(Dispatchers.Main.immediate) {
+            transfer.state.collect { if (it.transfer is UpdateTransferState.Downloading) downloading.complete(Unit) }
+        }
+        hold.set(true)
+        val work = if (starting) launch { transfer.runScheduledTransfer(ticket) } else transfer.executionFailed(ticket)
+        try {
+            withTimeout(10_000) { writing.await() }
+            val cancel = async(Dispatchers.Main) { transfer.cancel(ticket) }
+            withTimeout(5_000) { while (transfer.hasScheduledTicket(ticket)) delay(10) }
+            finish.countDown()
+            cancel.await()
+            work.join()
+        } finally {
+            finish.countDown()
+            observer.cancelAndJoin()
+        }
+        assertFalse(downloading.isCompleted)
+        assertEquals(UpdateTransferState.Cancelled, transfer.state.value.transfer)
+        assertEquals("cancelled", ledger.getString("transfer_phase", null))
+        val restored = runtime()
+        restored.awaitInitialization()
+        assertFalse(restored.state.value.waiting)
+        assertFalse(restored.state.value.busy)
+        assertTrue(launches.isEmpty())
+    }
+
     @Test fun handoffOccursOnceAndRestorationOffersNormalExplicitInstall() = runBlocking {
         val source = downloader(own)
         val model = model(source)
@@ -146,12 +247,24 @@ class GoldyTransferIntegrationTest {
         action(model, update)
         waitFor { model.state.value.transfer == UpdateTransferState.PermissionRequired }
         assertTrue(launches.isEmpty())
+        // The download helper left the update screen. A background action must be ignored.
+        instrumentation.runOnMainSync { model.action(update, UpdateAction.OpenInstallPermissionSettings) }
+        instrumentation.waitForIdleSync()
+        assertTrue(launches.isEmpty())
         instrumentation.runOnMainSync {
+            model.onForegroundChanged(true)
             model.action(update, UpdateAction.OpenInstallPermissionSettings)
             model.action(update, UpdateAction.OpenInstallPermissionSettings)
         }
         waitFor { launches.isNotEmpty() }
         assertEquals(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, launches.single().action)
+        instrumentation.runOnMainSync {
+            model.onForegroundChanged(false)
+            model.onForegroundChanged(true)
+        }
+        waitFor { !ledger.getBoolean("permission_settings_open", false) }
+        instrumentation.waitForIdleSync()
+        assertEquals(1, launches.size)
         assertEquals(UpdateTransferState.PermissionRequired, model.state.value.transfer)
         assertTrue(newFiles().isEmpty())
     }

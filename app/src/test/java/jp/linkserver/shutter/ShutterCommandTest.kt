@@ -21,6 +21,32 @@ class ShutterCommandTest {
         assertEquals(2 * 1024 * 1024, output.stdout.length)
         assertEquals(256 * 1024, output.stderr.length)
     }
+    @Test fun mergedSettingsOutputIsDrainedDuringExecutionAndStillBounded() {
+        fun child() = ProcessBuilder(args("large")).redirectErrorStream(true).start()
+        val process = child()
+        val output = ShutterCommand(timeoutMs = 10_000).runMerged(process)
+        assertEquals(0, output.exitCode)
+        assertEquals(2 * 1024 * 1024 + 256 * 1024, output.stdout.length)
+        assertEquals("", output.stderr)
+        assertFalse(process.isAlive)
+
+        val limited = child()
+        assertTrue(runCatching {
+            ShutterCommand(timeoutMs = 10_000, maxOutputBytes = 1024).runMerged(limited)
+        }.isFailure)
+        assertTrue(limited.waitFor(3, TimeUnit.SECONDS))
+        assertFalse(limited.isAlive)
+    }
+
+    @Test fun mergedTimeoutAndNonzeroExitCannotLookLikeSuccessfulWrites() {
+        val slow = ProcessBuilder(args("slow")).redirectErrorStream(true).start()
+        assertTrue(runCatching { ShutterCommand(timeoutMs = 500).runMerged(slow) }.isFailure)
+        assertTrue(slow.waitFor(3, TimeUnit.SECONDS))
+        val failed = ProcessBuilder(args("fail")).redirectErrorStream(true).start()
+        assertEquals(7, ShutterCommand(timeoutMs = 10_000).runMerged(failed).exitCode)
+        assertFalse(failed.isAlive)
+    }
+
     @Test fun nonzeroExitIsPreservedForTheMetadataValidator() {
         val output = ShutterCommand(timeoutMs = 10_000).run(args("fail"))
         assertEquals(7, output.exitCode)

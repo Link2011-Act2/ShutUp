@@ -20,14 +20,15 @@ class ShutterTileService : TileService() {
         ShutterSound.query(this) { result ->
             val current = qsTile ?: return@query
             val snapshot = AutoMaintainRuntime.get(this).snapshot.value
-            val deviceDefault = snapshot?.baseline ?: ForceUse.deviceDefault()
             current.state = result.fold(
-                { when {
-                    snapshot != null -> if (snapshot.changed) Tile.STATE_ACTIVE else Tile.STATE_INACTIVE
-                    deviceDefault == null -> Tile.STATE_UNAVAILABLE
-                    it != deviceDefault -> Tile.STATE_ACTIVE
-                    else -> Tile.STATE_INACTIVE
-                } },
+                { value ->
+                    val changed = snapshot?.changed ?: ForceUse.deviceDefault()?.let { value != it }
+                    when (changed) {
+                        true -> Tile.STATE_ACTIVE
+                        false -> Tile.STATE_INACTIVE
+                        null -> Tile.STATE_UNAVAILABLE
+                    }
+                },
                 { Tile.STATE_UNAVAILABLE }
             )
             current.updateTile()

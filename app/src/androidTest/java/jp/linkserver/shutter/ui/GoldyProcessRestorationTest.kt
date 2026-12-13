@@ -2,7 +2,6 @@ package jp.linkserver.shutter.ui
 
 import android.os.Process
 import androidx.test.platform.app.InstrumentationRegistry
-import jp.linkserver.shutter.AppLinks
 import jp.linkserver.goldy.*
 import jp.linkserver.shutter.update.*
 import kotlinx.coroutines.runBlocking
@@ -18,7 +17,11 @@ class GoldyProcessRestorationTest {
     private val prefs get() = context.getSharedPreferences("goldy_process_restore_test", 0)
     private val settings get() = context.getSharedPreferences("goldy_process_target_test", 0)
     private val repository = GitHubRepository("GoldyTests", "ProcessRestore")
-    private val release get() = testUpdate().release.copy(url = "https://github.com/GoldyTests/ProcessRestore/releases/tag/v99.0.0-Release")
+    private val release = testUpdate().release.let {
+        val base = "https://github.com/GoldyTests/ProcessRestore/releases"
+        it.copy(url = "$base/tag/${it.tag}", assets = listOf(
+            GitHubAsset(10, "shutup_test.apk", "$base/download/${it.tag}/shutup_test.apk", 30_000_000, null)))
+    }
     private val store get() = UpdateStateStores.preferences(context, repository)
 
     @Test fun stage1SeedLegacyPreferences() = runBlocking<Unit> {
@@ -43,6 +46,7 @@ class GoldyProcessRestorationTest {
                 { calls++; ReleaseCatalog(listOf(release)) }, store)
             assertTrue(engine.check() is CheckOutcome.Available)
             assertEquals(1, calls)
+            assertEquals(release.tag, engine.state.value.availableUpdate?.release?.tag)
             assertNull(engine.state.value.notificationUpdate)
             assertTrue(host.developerSettings.ignoreVersionComparison)
             assertFalse(host.developerSettings.ignoreInterval)
@@ -59,6 +63,8 @@ class GoldyProcessRestorationTest {
             val engine = Goldy.createWithSource(context, GoldyConfig(repository, UPDATE_POLICY, initialOptions = host.options),
                 { error("Valid persisted cache must avoid a network call") }, store)
             assertTrue(engine.check() is CheckOutcome.Available)
+            assertTrue(engine.state.value.fromCache)
+            assertEquals(release.assets, engine.state.value.availableUpdate?.release?.assets)
             assertNotNull(engine.state.value.availableUpdate)
             assertNull(engine.state.value.notificationUpdate)
             println("Goldy restored pid=${Process.myPid()}")

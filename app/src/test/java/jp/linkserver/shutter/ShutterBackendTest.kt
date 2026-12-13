@@ -17,6 +17,7 @@ class ShutterBackendTest {
         val writes = mutableListOf<String>()
         var permission = true
         var audioReadable = true
+        var audioReads = 0
         var cscReadable = true
         var cscInfo: GalaxyCscSetting? = null
         var cscInfoReadable = true
@@ -24,7 +25,7 @@ class ShutterBackendTest {
         var cscWrite: ((Int?) -> Unit)? = null
         var audioWrite: ((Int) -> Unit)? = null
         var beforeCscRead: (() -> Unit)? = null
-        override fun readAudio(): Int { check(audioReadable); return audio }
+        override fun readAudio(): Int { audioReads++; check(audioReadable); return audio }
         override fun writeAudio(value: Int) {
             writes += "audio:$value"
             audioWrite?.invoke(value) ?: run { audio = value }
@@ -56,6 +57,76 @@ class ShutterBackendTest {
                 override fun load() = saved
                 override fun save(state: AutoMaintainState) { saved = state }
             }, connector())
+    }
+
+    @Test fun ordinaryAudioChecksReadOncePerInspectionAndNeverReuseAnEarlierReading() {
+        val f = Fixture(samsung = false)
+        f.store.journal = ShutterJournal(true)
+        val backend = f.backend()
+        assertEquals(Enforcement.ENFORCED, backend.inspect().enforcement)
+        assertEquals(1, f.device.audioReads)
+        f.device.audio = 3
+        assertEquals(3, backend.inspect().rawValue)
+        assertEquals(2, f.device.audioReads)
+        f.device.audio = 0
+        assertTrue(backend.inspect().hasChange)
+        // A recovered original must be committed and the setting checked again.
+        assertEquals(4, f.device.audioReads)
+        assertEquals(ShutterChange(ShutterMethod.AUDIO_POLICY, 11), f.store.journal.change)
+        assertTrue(f.device.writes.isEmpty())
+    }
+
+    @Test fun systemLookupsAreLimitedToTheSelectedMethodAndTheCurrentConnection() {
+        val f = Fixture()
+        var defaults = 0
+        var boots = 0
+        fun backend(samsung: Boolean) = ShutterBackend(f.device, f.store, samsung,
+            readDeviceDefault = { defaults++; 11 }, readBootCount = { boots++; 2 })
+        val audio = backend(false)
+        repeat(2) { audio.inspect() }
+        assertEquals(1, defaults)
+        assertEquals(0, boots)
+        val galaxy = backend(true)
+        galaxy.inspect()
+        assertEquals(1, defaults)
+        assertEquals(0, boots)
+        galaxy.release()
+        assertEquals(1, boots)
+        val pending = f.store.journal.copy(pendingCscWriteBoot = 2)
+        f.store.journal = pending
+        assertThrows(ShutterWritePendingException::class.java) { backend(true).restore() }
+        assertEquals(2, boots)
+        assertEquals(1, defaults)
+        assertEquals(pending, f.store.journal)
+        assertEquals(listOf("csc:0"), f.device.writes)
+    }
+
+    @Test fun losingTheServiceDuringAWritePreservesThePendingWarningAndJournal() {
+        val f = Fixture()
+        var connected = true
+        f.device.cscWrite = {
+            connected = false
+            throw ShutterWriteUncertainException()
+        }
+        val policy = BackendPolicyConnection(f.backend(), f.store, { connected }) { f.published += it }
+        assertThrows(ShutterWritePendingException::class.java) { policy.release() }
+        assertEquals(ShutterJournal(true, ShutterChange(ShutterMethod.GALAXY_CSC, 1), f.bootCount), f.store.journal)
+        assertEquals(listOf("csc:0"), f.device.writes)
+        assertTrue(f.published.isEmpty())
+    }
+
+    @Test fun detachedServicePublishesNeitherItsLateValueNorAnUnknownFallback() {
+        val f = Fixture()
+        val saved = ShutterJournal(true, ShutterChange(ShutterMethod.GALAXY_CSC, 1))
+        f.store.journal = saved
+        var connected = true
+        f.device.beforeCscRead = { connected = false }
+        val policy = BackendPolicyConnection(f.backend(), f.store, { connected }) { f.published += it }
+        val failure = runCatching { policy.read() }.exceptionOrNull() as AudioPolicyException
+        assertEquals(AudioPolicyFailure.SERVICE_DISCONNECTED, failure.failure)
+        assertTrue(f.published.isEmpty())
+        assertEquals(saved, f.store.journal)
+        assertTrue(f.device.writes.isEmpty())
     }
 
     @Test fun knownSystemDefaultsAreAdoptedForAllCurrentValuesWithoutWriting() {
@@ -719,6 +790,35 @@ class ShutterBackendTest {
         assertFalse(f.audioMode)
         controller.performManual(request, 11)
         assertEquals(listOf("csc:0"), f.device.writes)
+    }
+
+    @Test fun slowJournalReadDoesNotDelayRestoreIntentOrAllowAMethodChangeToOvertakeIt() = runBlocking {
+        val f = Fixture()
+        f.backend().release()
+        val controller = f.controller(AutoMaintainState(true, true))
+        val entered = CountDownLatch(1)
+        val finish = CountDownLatch(1)
+        val slowStore = object : ShutterChangeStore {
+            override fun load(): ShutterJournal {
+                entered.countDown()
+                check(finish.await(5, TimeUnit.SECONDS))
+                return ShutterJournal(true)
+            }
+            override fun save(journal: ShutterJournal) = error("Unexpected save")
+        }
+        val change = async(Dispatchers.IO) {
+            runCatching { controller.updateControlMethod(slowStore) { f.audioMode = true } }
+        }
+        val restore = try {
+            assertTrue(entered.await(3, TimeUnit.SECONDS))
+            val request = async(Dispatchers.Default) { controller.requestManual(ManualAction.RESTORE) }
+            withTimeout(1_000) { request.await() }.also { assertFalse(controller.state.value.active) }
+        } finally { finish.countDown() }
+        assertTrue(change.await().isFailure)
+        assertFalse(f.audioMode)
+        assertEquals(11, controller.performManual(restore, 11))
+        assertNull(f.store.journal.change)
+        assertEquals(listOf("csc:0", "csc:1"), f.device.writes)
     }
 
     @Test fun aDisappearedCscKeyIsNotRecreatedAndItsJournalIsKept() {

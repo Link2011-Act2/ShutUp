@@ -68,7 +68,8 @@ internal class AutoMaintainController(
     private val store: AutoMaintainStore,
     private val connector: AudioPolicyConnector,
     private val connectionTimeoutMs: Long = 10_000,
-    private var releaseAuthorization: ReleaseAuthorization = UnrestrictedReleaseAuthorization
+    private var releaseAuthorization: ReleaseAuthorization = UnrestrictedReleaseAuthorization,
+    initialState: AutoMaintainState = store.load()
 ) {
     private val intentLock = Any()
     private val operations = Mutex()
@@ -76,7 +77,7 @@ internal class AutoMaintainController(
     private var manualGeneration = 0L
     private var pendingManual: Long? = null
     private var activeAutomatic: Deferred<MaintainResult>? = null
-    private val mutableState = MutableStateFlow(store.load().let {
+    private val mutableState = MutableStateFlow(initialState.let {
         // Keep armed restoration evidence, but never resume an old enabled flag
         // until this environment has explicitly authorized automatic releases.
         if (releaseAuthorization.automaticAllowed) it else it.copy(enabled = false)
@@ -93,9 +94,13 @@ internal class AutoMaintainController(
 
     /** A mode change cannot race a manual request or a background device write. */
     suspend fun updateControlMethod(journal: ShutterChangeStore, resetMaintenance: Boolean = false, update: () -> Unit) = operations.withLock {
+        // The operation mutex already protects the journal. Let a restore record its
+        // intent during a slow disk read, then check it again before switching stores.
+        synchronized(intentLock) { check(pendingManual == null) { "A shutter operation is pending" } }
+        val change = journal.load().change
         synchronized(intentLock) {
             check(pendingManual == null) { "A shutter operation is pending" }
-            if (journal.load().change != null) throw ShutterMethodChangeBlocked()
+            if (change != null) throw ShutterMethodChangeBlocked()
             // Pause the old store before swapping real/emulated persistence. A restart
             // or channel change must never inherit a simulated automatic release.
             if (resetMaintenance) updateIntent(AutoMaintainState())
@@ -196,10 +201,23 @@ internal class AutoMaintainController(
         if (request.generation != manualGeneration) throw SupersededPolicyOperation()
     }
 
+    fun disconnected() = synchronized(intentLock) {
+        // Keep user intent and pending manual restores intact across a reconnection.
+        generation++
+        activeAutomatic?.cancel()
+        mutableCurrent.value = null
+    }
+
     suspend fun query(): Int = operations.withLock {
         val connection = connection() ?: error("Shizuku is unavailable or permission is not granted")
-        currentCoroutineContext().ensureActive()
-        connection.read().also { mutableCurrent.value = it }
+        val context = currentCoroutineContext()
+        context.ensureActive()
+        val value = connection.read()
+        synchronized(intentLock) {
+            context.ensureActive()
+            mutableCurrent.value = value
+        }
+        value
     }
 
     suspend fun maintain(): MaintainResult = coroutineScope {

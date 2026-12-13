@@ -28,7 +28,7 @@ internal class ShizukuPermissionRequest(
 ) {
     private val mutableState = MutableStateFlow(ShizukuPermissionState())
     val state = mutableState.asStateFlow()
-    private var requestCode = 0
+    private var requestCode: Int? = null
     private var waiting = false
     private var callInFlight = false
     private var result: Boolean? = null
@@ -79,9 +79,10 @@ internal class ShizukuPermissionRequest(
     }
 
     fun onResult(code: Int, granted: Boolean) {
-        if (closed || code != requestCode) return
-        if (!waiting && !callInFlight && !granted &&
-            mutableState.value.failure != ShizukuPermissionFailure.TIMED_OUT) return
+        // A timed-out request can still receive its first real decision. Unsolicited
+        // or repeated results must not trigger another status query.
+        if (closed || code != requestCode || result != null) return
+        if (!waiting && mutableState.value.failure != ShizukuPermissionFailure.TIMED_OUT) return
         result = granted
         // A result can arrive before requestPermission() returns. Do not refresh
         // synchronously against the server while its original call is still pending.
@@ -105,8 +106,8 @@ internal class ShizukuPermissionRequest(
     }
 
     fun disconnected() {
+        requestCode = null
         if (!waiting && !callInFlight) return
-        requestCode = nextRequestCode.getAndIncrement()
         waiting = false
         result = null
         timeout?.cancel()
@@ -114,7 +115,8 @@ internal class ShizukuPermissionRequest(
     }
 
     fun clearFailure() {
-        if (!waiting && !callInFlight) mutableState.value = ShizukuPermissionState()
+        if (!waiting && !callInFlight && mutableState.value.failure != null)
+            mutableState.value = ShizukuPermissionState()
     }
 
     fun close() {

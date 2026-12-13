@@ -21,18 +21,27 @@ internal interface ShutterChangeStore {
 internal class BackendPolicyConnection(
     private val backend: ShutterBackend,
     private val store: ShutterChangeStore,
+    private val isConnected: () -> Boolean = { true },
     private val publish: (ShutterSnapshot) -> Unit
 ) : AudioPolicyConnection {
     private var snapshot: ShutterSnapshot? = null
+    private fun requireConnected() {
+        if (!isConnected()) throw AudioPolicyException(AudioPolicyFailure.SERVICE_DISCONNECTED)
+    }
     private fun perform(operation: () -> ShutterSnapshot): Int = try {
+        requireConnected()
         val value = operation()
+        requireConnected()
         snapshot = value
         publish(value)
         if (value.persistent && value.enforcement == Enforcement.UNKNOWN && value.restoredToSystemDefault == null)
             throw ShutterVerificationException()
         value.policyValue
     } catch (error: Exception) {
+        // A lost service must not replace an unacknowledged write with a generic error.
+        if (!isConnected()) throw error
         store.load().change?.let { change ->
+            if (!isConnected()) throw error
             val unknown = ShutterSnapshot(change.method, Enforcement.UNKNOWN, null, change.original, true)
             snapshot = unknown
             publish(unknown)
@@ -50,8 +59,12 @@ internal class BackendPolicyConnection(
     override fun shouldRestore(current: Int, deviceDefault: Int?) =
         snapshot?.let { it.restorable && (!it.releaseAllowed || it.changed || it.enforcement == Enforcement.RELEASED) }
             ?: (current != baseline(deviceDefault))
-    override fun release(beforeWrite: () -> Unit) = perform { backend.release(beforeWrite) }
-    override fun restore(deviceDefault: Int?, beforeWrite: () -> Unit) = perform { backend.restore(beforeWrite) }
+    override fun release(beforeWrite: () -> Unit) = perform {
+        backend.release { beforeWrite(); requireConnected() }
+    }
+    override fun restore(deviceDefault: Int?, beforeWrite: () -> Unit) = perform {
+        backend.restore { beforeWrite(); requireConnected() }
+    }
 }
 internal interface ShutterDevice {
     fun readAudio(): Int
@@ -107,11 +120,19 @@ internal class ShutterBackend(
     private val device: ShutterDevice,
     private val store: ShutterChangeStore,
     private val samsung: Boolean,
-    private val deviceDefault: Int?,
+    readDeviceDefault: () -> Int?,
     private val legacyMaintainArmed: Boolean = false,
     private val forceAudioPolicy: Boolean = false,
-    private val bootCount: Int? = null
+    readBootCount: () -> Int? = { null }
 ) {
+    constructor(device: ShutterDevice, store: ShutterChangeStore, samsung: Boolean, deviceDefault: Int?,
+        legacyMaintainArmed: Boolean = false, forceAudioPolicy: Boolean = false, bootCount: Int? = null) :
+        this(device, store, samsung, { deviceDefault }, legacyMaintainArmed, forceAudioPolicy, { bootCount })
+
+    // One backend per serialized connection. Only consult the system for the method in use.
+    private val deviceDefault by lazy(LazyThreadSafetyMode.NONE, readDeviceDefault)
+    private val bootCount by lazy(LazyThreadSafetyMode.NONE, readBootCount)
+
     fun inspect(): ShutterSnapshot {
         val journal = store.load()
         journal.pendingCscWriteBoot?.let { pendingBoot ->
@@ -134,6 +155,8 @@ internal class ShutterBackend(
                 store.save(ShutterJournal(true, existing))
                 return readPinned(existing)
             }
+            // Without an intervening journal commit this is already the current reading.
+            if (journal.initialized) return audioSnapshot(audio, null)
         }
         if (!journal.initialized) store.save(ShutterJournal(true))
         if (audioMode) return audioSnapshot(device.readAudio(), null)

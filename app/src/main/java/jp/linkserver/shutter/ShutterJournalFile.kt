@@ -9,7 +9,7 @@ internal class ShutterJournalFile(context: Context, name: String = "shutter-chan
     private val file = AtomicFile(File(context.noBackupFilesDir, name))
 
     @Synchronized override fun load(): ShutterJournal {
-        val text = try { file.openRead().bufferedReader().use { it.readText() } }
+        val text = try { file.readFully().toString(Charsets.UTF_8) }
         catch (missing: java.io.FileNotFoundException) {
             // AtomicFile.openRead recovers an interrupted write from its backup.
             if (file.baseFile.exists()) throw missing

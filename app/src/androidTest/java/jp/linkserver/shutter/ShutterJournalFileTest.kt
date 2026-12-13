@@ -55,6 +55,20 @@ class ShutterJournalFileTest {
         } finally { file.delete() }
     }
 
+    @Test fun missingFileIsDistinctFromAnEmptyOrTruncatedRecord() {
+        val name = "journal-test-${UUID.randomUUID()}"
+        val file = File(context.noBackupFilesDir, name)
+        val journal = ShutterJournalFile(context, name)
+        try {
+            assertEquals(ShutterJournal(), journal.load())
+            for (bytes in listOf(byteArrayOf(), "3\nGALAXY_CSC\nabsent\n".toByteArray(),
+                "3\nAUDIO_POLICY\n11\nsettled".toByteArray() + 0xff.toByte())) {
+                file.writeBytes(bytes)
+                assertTrue(runCatching { journal.load() }.isFailure)
+            }
+        } finally { file.delete() }
+    }
+
     @Test fun corruptRestorationInformationFailsClosedRatherThanSelectingANewMethod() {
         val name = "journal-test-${UUID.randomUUID()}"
         val file = File(context.noBackupFilesDir, name)

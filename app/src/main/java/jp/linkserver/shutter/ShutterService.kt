@@ -3,7 +3,6 @@ package jp.linkserver.shutter
 import org.lsposed.hiddenapibypass.HiddenApiBypass
 import java.lang.reflect.Method
 import kotlin.system.exitProcess
-import java.util.concurrent.TimeUnit
 
 /**
  * Runs in a Shizuku user service process, as shell (or root). Audio policy writes
@@ -62,21 +61,18 @@ class ShutterService : IShutterService.Stub() {
             operation, "system", "csc_pref_camera_forced_shuttersound_key")
         value?.let { args.add(it) }
         val process = ProcessBuilder(args).redirectErrorStream(true).start()
-        try {
-            if (!process.waitFor(4, TimeUnit.SECONDS)) {
-                if (operation != "get") return null
-                error("Settings read timed out")
-            }
-            val output = process.inputStream.bufferedReader().use { it.readText() }.trim()
-            check(process.exitValue() == 0) { "Settings command failed: $output" }
-            // Some settings implementations print an error with exit code zero.
-            if (operation == "get") check(output == "0" || output == "1" || output == "null" ||
-                output.toIntOrNull() != null) { "Settings read failed: $output" }
-            else check(output.isEmpty()) { "Settings write failed: $output" }
-            return output
-        } finally {
-            process.destroy()
-            if (process.isAlive) process.destroyForcibly().waitFor()
+        val result = try { ShutterCommand().runMerged(process) }
+        catch (error: Exception) {
+            // The write was submitted, but completion was not acknowledged.
+            if (operation != "get") return null
+            throw error
         }
+        val output = result.stdout.trim()
+        check(result.exitCode == 0) { "Settings command failed: $output" }
+        // Some settings implementations print an error with exit code zero.
+        if (operation == "get") check(output == "0" || output == "1" || output == "null" ||
+            output.toIntOrNull() != null) { "Settings read failed: $output" }
+        else check(output.isEmpty()) { "Settings write failed: $output" }
+        return output
     }
 }

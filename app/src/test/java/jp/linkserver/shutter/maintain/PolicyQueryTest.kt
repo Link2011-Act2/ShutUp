@@ -129,6 +129,41 @@ class PolicyQueryTest {
         } finally { finishOld.complete(Unit); scope.cancel() }
     }
 
+    @Test fun disconnectRejectsLateDataWithoutCancellingOrReplacingTheNextRead() = runBlocking {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val oldStarted = CompletableDeferred<Unit>()
+        val oldDone = CompletableDeferred<Unit>()
+        val newStarted = CompletableDeferred<Unit>()
+        val newDone = CompletableDeferred<Unit>()
+        val reads = AtomicInteger()
+        val query = PolicyQuery(scope) {
+            if (reads.incrementAndGet() == 1) {
+                oldStarted.complete(Unit)
+                oldDone.await()
+                11
+            } else {
+                newStarted.complete(Unit)
+                newDone.await()
+                0
+            }
+        }
+        try {
+            val old = async(start = CoroutineStart.UNDISPATCHED) { query.await() }
+            withTimeout(2_000) { oldStarted.await() }
+            query.disconnected()
+            val fresh = async(start = CoroutineStart.UNDISPATCHED) { query.await() }
+            withTimeout(2_000) { newStarted.await() }
+            oldDone.complete(Unit)
+            val failure = withTimeout(2_000) { old.await() }.exceptionOrNull() as AudioPolicyException
+            assertEquals(AudioPolicyFailure.SERVICE_DISCONNECTED, failure.failure)
+            val duplicate = async(start = CoroutineStart.UNDISPATCHED) { query.await() }
+            newDone.complete(Unit)
+            assertEquals(0, fresh.await().getOrThrow())
+            assertEquals(0, duplicate.await().getOrThrow())
+            assertEquals(2, reads.get())
+        } finally { oldDone.complete(Unit); newDone.complete(Unit); scope.cancel() }
+    }
+
     @Test fun aConnectionTimeoutRetainsItsCauseInsteadOfLookingLikeAReadTimeout() = runBlocking {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         val query = PolicyQuery(scope) { withTimeout(20) { awaitCancellation() } }

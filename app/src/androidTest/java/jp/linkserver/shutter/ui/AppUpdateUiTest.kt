@@ -72,7 +72,9 @@ class AppUpdateUiTest {
         compose.onNodeWithContentDescription(text(R.string.update_action_description)).assertDoesNotExist()
         compose.onNodeWithContentDescription(text(R.string.settings_title)).performClick()
         compose.onNodeWithText(text(R.string.settings_about_title)).performScrollTo().performClick()
-        compose.onNodeWithText(text(R.string.about_check_updates)).performScrollTo().performClick()
+        // Ignoring a notification leaves the candidate available for explicit viewing.
+        compose.onNodeWithText(text(R.string.about_check_updates)).assertDoesNotExist()
+        compose.onNodeWithText(text(R.string.goldy_update_view)).performScrollTo().performClick()
         compose.waitForIdle()
         compose.onNodeWithText("v2.0.0-Beta2").assertIsDisplayed()
         compose.onNodeWithText(text(R.string.update_notes_title)).assertIsDisplayed()

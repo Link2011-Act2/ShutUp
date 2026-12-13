@@ -24,7 +24,7 @@ internal class AppUpdatePreferences(
     context: Context,
     internal val legacy: SharedPreferences = context.applicationContext.getSharedPreferences("github_release_updates", 0),
     internal val settings: SharedPreferences = context.applicationContext.getSharedPreferences("goldy_host_updates", 0),
-    private val installedVersion: String = installedAppVersionName(context)
+    val installedVersion: String = installedAppVersionName(context)
 ) {
     companion object { private val migrationGate = Mutex() }
     private fun flag(key: String, default: Boolean = false) = runCatching {

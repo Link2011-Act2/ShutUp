@@ -10,6 +10,8 @@ import jp.linkserver.shutter.R
 import jp.linkserver.shutter.installedAppVersionName
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import java.util.UUID
 
 /** Application state; Android jobs own transfers. No Activity/ViewModel lifetime owns the bytes. */
@@ -35,6 +37,7 @@ internal class UpdateTransferRuntime(
     private val mutableSelection = MutableStateFlow<UpdateCandidate?>(null)
     val selection = mutableSelection.asStateFlow()
     private val ledger = application.getSharedPreferences("goldy_transfer_state", 0)
+    private val ledgerWrites = Mutex()
     private val foregroundOwners = mutableSetOf<Any>()
     private var hasEnteredForeground = false
     private var launchGeneration = 0L
@@ -54,7 +57,7 @@ internal class UpdateTransferRuntime(
             try {
                 downloader.cleanPartialFiles()
                 refreshRequests()
-                val snapshot = ledger.getString("transfer_snapshot", null)?.let(UpdateTransferSnapshot::decode)
+                val snapshot = loadCandidate()
                 mutableSelection.value = snapshot
                 activeTicket = ledger.getString("transfer_ticket", null)
                 settingsInFlight = ledger.getBoolean("permission_settings_open", false)
@@ -86,11 +89,11 @@ internal class UpdateTransferRuntime(
                             activeTicket = null
                             persist { remove("transfer_ticket").putString("transfer_phase", "paused") }
                             execution.cancel()
-                            paused()
+                            paused(release = snapshot.release)
                         }
                     }
                     else if (ledger.getBoolean("permission_waiting", false)) reconcilePermission()
-                    else if (ledger.getString("transfer_phase", null) == "paused") paused()
+                    else if (ledger.getString("transfer_phase", null) == "paused") paused(release = snapshot.release)
                 }
             } catch (cancel: CancellationException) { throw cancel }
             catch (_: Exception) { activeTicket = null; fail(text(R.string.goldy_update_restore_failed), null) }
@@ -110,8 +113,10 @@ internal class UpdateTransferRuntime(
         scope.launch {
             try {
                 initialized.await()
-                settingsInFlight = false
-                persist { putBoolean("permission_settings_open", false) }
+                if (settingsInFlight || ledger.getBoolean("permission_settings_open", false)) {
+                    settingsInFlight = false
+                    persist { putBoolean("permission_settings_open", false) }
+                }
                 if (operation?.isActive != true && !state.value.busy) {
                     // Cold-start initialization already reconciled the installed APK.
                     // Do not hide/reject the first visible Install behind duplicate work.
@@ -126,13 +131,14 @@ internal class UpdateTransferRuntime(
         }
     }
     fun selectCandidate(candidate: UpdateCandidate?) {
-        if (state.value.restoring) { scope.launch { initialized.await(); selectCandidate(candidate) }; return }
-        if (candidate == null && state.value.hasTransfer) return
-        val pinned = state.value.busy || state.value.waiting ||
-            state.value.transfer == UpdateTransferState.PermissionRequired
-        if (pinned && state.value.releaseIdentity != null && transferIdentity(candidate) != state.value.releaseIdentity) return
-        if (activeTicket == null && operation?.isActive != true || transferIdentity(candidate) == state.value.releaseIdentity)
-            mutableSelection.value = candidate
+        val current = state.value
+        if (current.restoring) { scope.launch { initialized.await(); selectCandidate(candidate) }; return }
+        if (candidate == null && current.hasTransfer) return
+        val pinned = current.busy || current.waiting || current.transfer == UpdateTransferState.PermissionRequired
+        if (pinned && current.releaseIdentity != null || activeTicket != null || operation?.isActive == true) {
+            if (transferIdentity(candidate) != current.releaseIdentity) return
+        }
+        mutableSelection.value = candidate
     }
     fun action(candidate: UpdateCandidate?, action: UpdateAction) {
         if (action == UpdateAction.CancelDownload) { requestCancel(); return }
@@ -164,9 +170,13 @@ internal class UpdateTransferRuntime(
         }
     }
 
+    private suspend fun loadCandidate(): UpdateCandidate? = ledger.getString("transfer_snapshot", null)?.let {
+        withContext(Dispatchers.Default) { UpdateTransferSnapshot.decode(it) }
+    }
+
     private suspend fun schedule(candidate: UpdateCandidate?) {
         candidate ?: return
-        val snapshot = UpdateTransferSnapshot.encode(candidate)
+        val snapshot = withContext(Dispatchers.Default) { UpdateTransferSnapshot.encode(candidate) }
         val identity = transferIdentity(candidate)
         if (identity != selectedRequestIdentity) {
             selectedRequest = null; selectedRequestTag = null; selectedRequestIdentity = null
@@ -203,12 +213,17 @@ internal class UpdateTransferRuntime(
         } else {
             activeTicket = null
             persist { remove("transfer_ticket").putString("transfer_phase", "paused") }
-            paused(text(R.string.goldy_transfer_schedule_failed))
+            paused(text(R.string.goldy_transfer_schedule_failed), candidate.release)
         }
     }
 
-    private fun showQueued(ticket: String, progress: ApkProgress) {
+    private fun stopObservingQueue() {
         queuedObservation?.cancel()
+        queuedObservation = null
+    }
+
+    private fun showQueued(ticket: String, progress: ApkProgress) {
+        stopObservingQueue()
         mutableState.update {
             it.copy(transfer = UpdateTransferState.Queued(progress), waiting = false,
                 retainedProgress = progress.takeIf { it.bytes > 0 }, message = null)
@@ -232,14 +247,20 @@ internal class UpdateTransferRuntime(
         operation?.takeIf { it !== job && !it.isCompleted }?.join()
         if (!hasScheduledTicket(ticket)) return@withContext
         operation = job
+        stopObservingQueue()
         var interrupted = false
         var publishReady = false
+        var release: GitHubRelease? = null
         try {
-            val candidate = UpdateTransferSnapshot.decode(checkNotNull(ledger.getString("transfer_snapshot", null)))
+            val candidate = checkNotNull(loadCandidate())
+            if (!hasScheduledTicket(ticket)) return@withContext
+            release = candidate.release
             val progress = downloader.initialProgress(candidate.release)
+            if (!hasScheduledTicket(ticket)) return@withContext
             var previousBytes = progress.bytes
             persist { putString("transfer_phase", "running") }
-            queuedObservation?.cancel()
+            // A cancel invalidates the ticket before its own commit can finish.
+            if (!hasScheduledTicket(ticket)) return@withContext
             mutableState.update { it.copy(tag = candidate.release.tag, releaseIdentity = transferIdentity(candidate), waiting = false,
                 transfer = UpdateTransferState.Downloading(progress), message = null) }
             receipt = downloader.downloadResumable(candidate.release) { progress ->
@@ -257,31 +278,40 @@ internal class UpdateTransferRuntime(
             withContext(NonCancellable) {
                 discardReceipt()
                 if (interrupted && hasScheduledTicket(ticket)) {
-                    val release = mutableSelection.value?.release
-                    if (requeueOnStop && release != null) {
-                        val progress = downloader.initialProgress(release)
+                    val interruptedRelease = release ?: mutableSelection.value?.release
+                    if (requeueOnStop && interruptedRelease != null) {
+                        val progress = downloader.initialProgress(interruptedRelease)
                         persist { putString("transfer_phase", "enqueued") }
                         if (hasScheduledTicket(ticket)) showQueued(ticket, progress)
                     } else {
                         persist { putString("transfer_phase", "paused") }
-                        paused()
+                        paused(release = release)
                     }
                 }
             }
             throw cancel
         } catch (error: Exception) {
             discardReceipt()
-            val retained = ledger.getString("transfer_snapshot", null)?.let(UpdateTransferSnapshot::decode)?.release?.let { downloader.savedProgress(it) }
-            if (retained != null) paused(errorMessage(error)) else fail(errorMessage(error))
+            val retained = try { release?.let { downloader.savedProgress(it) } }
+            catch (cancel: CancellationException) { throw cancel }
+            catch (_: Exception) { null }
+            if (retained != null) showPaused(errorMessage(error), retained) else fail(errorMessage(error))
         } finally {
-            withContext(NonCancellable) {
-                if (hasScheduledTicket(ticket) && !interrupted) {
-                    activeTicket = null
-                    persist { remove("transfer_ticket").putString("transfer_phase", if (state.value.waiting) "paused" else "finished") }
-                } else publishReady = false
-                try { refreshRequests() } catch (_: Exception) { mutableState.update { it.copy(message = text(R.string.goldy_update_restore_failed)) } }
-            }
             try {
+                withContext(NonCancellable) {
+                    if (hasScheduledTicket(ticket) && !interrupted) {
+                        activeTicket = null
+                        try {
+                            persist { remove("transfer_ticket").putString("transfer_phase", if (state.value.waiting) "paused" else "finished") }
+                        } catch (_: Exception) {
+                            publishReady = false
+                            val message = text(R.string.goldy_update_restore_failed)
+                            if (state.value.waiting) showPaused(message, state.value.retainedProgress)
+                            else fail(message, null)
+                        }
+                    } else publishReady = false
+                    try { refreshRequests() } catch (_: Exception) { mutableState.update { it.copy(message = text(R.string.goldy_update_restore_failed)) } }
+                }
                 selectedRequest?.takeIf { publishReady }?.let { request ->
                     mutableState.update { it.copy(transfer = UpdateTransferState.Ready, waiting = false, message = null) }
                     // Only this live completion may auto-launch; restored Ready is always explicit.
@@ -307,12 +337,12 @@ internal class UpdateTransferRuntime(
         if (!state.value.busy && activeTicket == null && !state.value.waiting) return@withContext
         cancelling = true
         activeTicket = null // Reject late progress and stale notification actions before cancelling the job.
-        queuedObservation?.cancel()
+        stopObservingQueue()
         try {
             persist { remove("transfer_ticket").putString("transfer_phase", "cancelled") }
             operation?.cancelAndJoin()
             execution.cancel()
-            ledger.getString("transfer_snapshot", null)?.let(UpdateTransferSnapshot::decode)?.release?.let { downloader.discardPartial(it) }
+            loadCandidate()?.release?.let { downloader.discardPartial(it) }
             mutableState.update { it.copy(transfer = UpdateTransferState.Cancelled, waiting = false, message = null, retainedProgress = null) }
         } catch (_: Exception) { fail(text(R.string.goldy_update_restore_failed), null) }
         finally {
@@ -320,20 +350,30 @@ internal class UpdateTransferRuntime(
             application.getSystemService(android.app.NotificationManager::class.java).cancel(UpdateTransferNotifications.ID)
         }
     }
-    fun executionFailed(ticket: String) { scope.launch {
+    fun executionFailed(ticket: String) = scope.launch {
         initialized.await()
-        if (hasScheduledTicket(ticket)) {
-            try {
-                persist { putString("transfer_phase", "paused") }
-                paused(text(R.string.goldy_transfer_schedule_failed))
-                UpdateTransferNotifications.update(application, ticket, state.value)
-            }
-            catch (_: Exception) { activeTicket = null; fail(text(R.string.goldy_update_restore_failed), null) }
+        if (!hasScheduledTicket(ticket)) return@launch
+        stopObservingQueue()
+        try {
+            persist { putString("transfer_phase", "paused") }
+            if (!hasScheduledTicket(ticket)) return@launch
+            val saved = loadCandidate()?.release?.let { downloader.savedProgress(it) }
+            if (!hasScheduledTicket(ticket)) return@launch
+            showPaused(text(R.string.goldy_transfer_schedule_failed), saved)
+            UpdateTransferNotifications.update(application, ticket, state.value)
+        } catch (cancel: CancellationException) { throw cancel }
+        catch (_: Exception) {
+            if (!hasScheduledTicket(ticket)) return@launch
+            activeTicket = null
+            fail(text(R.string.goldy_update_restore_failed), null)
         }
-    } }
-    private suspend fun paused(message: String = text(R.string.goldy_transfer_paused)) {
-        queuedObservation?.cancel()
-        val saved = ledger.getString("transfer_snapshot", null)?.let(UpdateTransferSnapshot::decode)?.release?.let { downloader.savedProgress(it) }
+    }
+    private suspend fun paused(message: String = text(R.string.goldy_transfer_paused), release: GitHubRelease? = null) {
+        stopObservingQueue()
+        val saved = (release ?: loadCandidate()?.release)?.let { downloader.savedProgress(it) }
+        showPaused(message, saved)
+    }
+    private fun showPaused(message: String, saved: ApkProgress?) {
         mutableState.update { it.copy(transfer = UpdateTransferState.Failed(message, UpdateAction.Download), waiting = true, message = message, retainedProgress = saved) }
     }
     private fun receiptMatches(candidate: UpdateCandidate): Boolean = receipt != null && receiptRelease?.let {
@@ -362,31 +402,43 @@ internal class UpdateTransferRuntime(
     }
 
     private fun presentRequest(request: InstallRequest) {
-        mutableState.update { it.copy(preparedRequest = request) }
-        when {
-            installer.permissionStatus() == InstallPermission.UserPermissionRequired -> mutableState.update { it.copy(transfer = UpdateTransferState.PermissionRequired) }
-            installer.permissionStatus() == InstallPermission.Allowed -> mutableState.update { it.copy(transfer = UpdateTransferState.Ready, message = null) }
-            else -> fail(text(R.string.update_install_failed), null)
+        when (installer.permissionStatus()) {
+            InstallPermission.UserPermissionRequired -> mutableState.update {
+                it.copy(preparedRequest = request, transfer = UpdateTransferState.PermissionRequired)
+            }
+            InstallPermission.Allowed -> mutableState.update {
+                it.copy(preparedRequest = request, transfer = UpdateTransferState.Ready, message = null)
+            }
+            else -> {
+                mutableState.update { it.copy(preparedRequest = request) }
+                fail(text(R.string.update_install_failed), null)
+            }
         }
     }
     private suspend fun reconcilePermission() {
         if (state.value.transfer != UpdateTransferState.PermissionRequired && !ledger.getBoolean("permission_waiting", false)) return
-        if (installer.permissionStatus() == InstallPermission.Allowed) {
-            persist { putBoolean("permission_waiting", false) }
-            selectedRequest?.let { presentRequest(it) } ?: mutableState.update {
-                it.copy(transfer = if (receipt != null) UpdateTransferState.Ready else UpdateTransferState.Idle, message = null)
+        when (installer.permissionStatus()) {
+            InstallPermission.Allowed -> {
+                persist { putBoolean("permission_waiting", false) }
+                selectedRequest?.let { presentRequest(it) } ?: mutableState.update {
+                    it.copy(transfer = if (receipt != null) UpdateTransferState.Ready else UpdateTransferState.Idle, message = null)
+                }
             }
-        } else if (installer.permissionStatus() == InstallPermission.UserPermissionRequired)
-            mutableState.update { it.copy(transfer = UpdateTransferState.PermissionRequired) }
-        else fail(text(R.string.update_install_failed), null)
+            InstallPermission.UserPermissionRequired -> mutableState.update { it.copy(transfer = UpdateTransferState.PermissionRequired) }
+            else -> fail(text(R.string.update_install_failed), null)
+        }
     }
     private suspend fun permissionSettings() {
-        if (installer.permissionStatus() == InstallPermission.Allowed) { reconcilePermission(); return }
-        if (installer.permissionStatus() != InstallPermission.UserPermissionRequired) { fail(text(R.string.update_install_failed), null); return }
+        when (installer.permissionStatus()) {
+            InstallPermission.Allowed -> { reconcilePermission(); return }
+            InstallPermission.UserPermissionRequired -> Unit
+            else -> { fail(text(R.string.update_install_failed), null); return }
+        }
         if (settingsInFlight || foregroundOwners.isEmpty()) return
-        settingsInFlight = true
         persist { putBoolean("permission_waiting", true).putBoolean("permission_settings_open", true) }
         mutableState.update { it.copy(transfer = UpdateTransferState.PermissionRequired) }
+        if (foregroundOwners.isEmpty()) return
+        settingsInFlight = true
         try { startActivity(installer.unknownSourcesSettingsIntent()) }
         catch (_: Exception) { settingsInFlight = false; fail(text(R.string.settings_open_failed), UpdateAction.OpenInstallPermissionSettings) }
     }
@@ -428,12 +480,11 @@ internal class UpdateTransferRuntime(
         val result = installer.reconcileInstalledUpdates()
         val completed = result.installedRequestIds + result.supersededRequestIds
         val selectedId = ledger.getString("selected_request", null)
-        val identity = selectedId?.let { ledger.getString("request_identity_" + it, null) }
         val completedSelection = selectedId != null && selectedId in completed
-        val saved = ledger.getString("transfer_snapshot", null)?.let {
-            runCatching { UpdateTransferSnapshot.decode(it) }.getOrNull()
-        }
-        val completedTransfer = completedSelection && identity != null && transferIdentity(saved) == identity
+        val identity = if (completedSelection) ledger.getString("request_identity_$selectedId", null) else null
+        val completedTransfer = identity != null && ledger.getString("transfer_snapshot", null)?.let {
+            runCatching { transferIdentity(UpdateTransferSnapshot.decode(it)) }.getOrNull()
+        } == identity
         if (completedTransfer) {
             activeTicket = null
             if (operation !== currentCoroutineContext().job) execution.cancel()
@@ -457,8 +508,11 @@ internal class UpdateTransferRuntime(
         selectedRequest = selectedRequest?.let { selected -> result.pendingRequests.firstOrNull { it.id == selected.id } }
         mutableState.update { it.copy(requests = result.pendingRequests, preparedRequest = selectedRequest) }
     }
-    private suspend fun persist(block: android.content.SharedPreferences.Editor.() -> Unit) = withContext(Dispatchers.IO) {
-        check(ledger.edit().apply(block).commit()) { "Could not persist transfer state" }
+    // Preserve the order of durable transitions, even if IO threads run out of order.
+    private suspend fun persist(block: android.content.SharedPreferences.Editor.() -> Unit) = ledgerWrites.withLock {
+        withContext(Dispatchers.IO) {
+            check(ledger.edit().apply(block).commit()) { "Could not persist transfer state" }
+        }
     }
     private suspend fun discardReceipt() {
         val old = receipt; receipt = null; receiptRelease = null
@@ -467,7 +521,7 @@ internal class UpdateTransferRuntime(
         }
     }
     private fun fail(message: String, retry: UpdateAction? = UpdateAction.Download) {
-        queuedObservation?.cancel()
+        stopObservingQueue()
         mutableState.update { it.copy(transfer = UpdateTransferState.Failed(message, retry), message = message, waiting = false) }
     }
     private fun text(id: Int) = application.getString(id)

@@ -4,7 +4,6 @@ import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import jp.linkserver.goldy.*
-import jp.linkserver.shutter.installedAppVersionName
 import kotlinx.coroutines.*
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.*
@@ -17,7 +16,7 @@ internal class AppUpdateSession(
     private val preferences: AppUpdatePreferences = AppUpdatePreferences(application),
     private val store: UpdateStateStore = UpdateStateStores.preferences(application, UPDATE_REPOSITORY),
     private val engine: Goldy = Goldy.create(application, GoldyConfig(UPDATE_REPOSITORY, UPDATE_POLICY,
-        initialOptions = preferences.options, userAgent = "ShutUp/${installedAppVersionName(application)}"), store)
+        initialOptions = preferences.options, userAgent = "ShutUp/${preferences.installedVersion}"), store)
 ) {
     companion object {
         @Volatile private var instance: AppUpdateSession? = null

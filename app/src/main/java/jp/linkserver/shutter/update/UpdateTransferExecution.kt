@@ -136,7 +136,8 @@ class UpdateTransferJobService : JobService() {
         val runtime = UpdateTransferRuntime.get(application)
         try { setNotification(params, UpdateTransferNotifications.ID, UpdateTransferNotifications.create(this, ticket, runtime.state.value), JOB_END_NOTIFICATION_POLICY_DETACH) }
         catch (_: Exception) { runtime.executionFailed(ticket); return false }
-        jobs[params.jobId] = scope.launch {
+        // A stale ticket may finish immediately on Main. Register it before it can finish.
+        val job = scope.launch(start = CoroutineStart.LAZY) {
             val observer = launch {
                 var lastUpdate = 0L
                 var lastPhase: Class<*>? = null
@@ -155,6 +156,8 @@ class UpdateTransferJobService : JobService() {
             UpdateTransferNotifications.update(this@UpdateTransferJobService, ticket, runtime.state.value)
             jobFinished(params, false)
         }
+        jobs[params.jobId] = job
+        job.start()
         return true
     }
     override fun onStopJob(params: JobParameters): Boolean {

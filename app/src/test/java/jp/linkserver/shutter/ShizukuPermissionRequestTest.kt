@@ -64,6 +64,26 @@ class ShizukuPermissionRequestTest {
         } finally { request.close() }
     }
 
+    @Test fun unsolicitedAndRepeatedResultsDoNotRefreshOrReplaceTheFirstDecision() = runBlocking {
+        val code = CompletableDeferred<Int>()
+        val finish = CountDownLatch(1)
+        var grants = 0
+        val request = ShizukuPermissionRequest(this, { code.complete(it); finish.await() }, { grants++ })
+        try {
+            request.onResult(0, granted = true)
+            assertEquals(0, grants)
+            request.request()
+            val issued = withTimeout(3_000) { code.await() }
+            request.onResult(issued, granted = false)
+            request.onResult(issued, granted = true)
+            finish.countDown()
+            withTimeout(3_000) { request.state.first { !it.requesting } }
+            request.onResult(issued, granted = true)
+            assertEquals(ShizukuPermissionFailure.DENIED, request.state.value.failure)
+            assertEquals(0, grants)
+        } finally { finish.countDown(); request.close() }
+    }
+
     @Test fun aRequestExceptionIsReportedAndAllowsAnotherAttempt() = runBlocking {
         val error = IllegalStateException("Binder unavailable")
         val calls = AtomicInteger()
@@ -96,6 +116,22 @@ class ShizukuPermissionRequestTest {
             request.onResult(code, granted = true)
             assertNull(request.state.value.failure)
             assertEquals(1, grants)
+            repeat(20) { request.onResult(code, granted = true) }
+            assertEquals(1, grants)
+        } finally { request.close() }
+    }
+
+    @Test fun disconnectInvalidatesALateGrantEvenAfterTheTimeout() = runBlocking {
+        val code = CompletableDeferred<Int>()
+        var grants = 0
+        val request = ShizukuPermissionRequest(this, { code.complete(it) }, { grants++ }, timeoutMillis = 100)
+        try {
+            request.request()
+            val issued = withTimeout(3_000) { code.await() }
+            withTimeout(3_000) { request.state.first { it.failure == ShizukuPermissionFailure.TIMED_OUT } }
+            request.disconnected()
+            request.onResult(issued, granted = true)
+            assertEquals(0, grants)
         } finally { request.close() }
     }
 

@@ -4,6 +4,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.painterResource
@@ -25,7 +26,9 @@ internal fun UpdateOverviewContent(candidate: UpdateCandidate?, download: Update
     val context = LocalContext.current
     val resources = LocalResources.current
     val release = candidate?.release
-    val active = download.tag == release?.tag && download.releaseIdentity == transferIdentity(candidate)
+    val asset = remember(release) { release?.let(UPDATE_APK_SELECTION::select) }
+    val active = release != null && download.tag == release.tag &&
+        download.releaseIdentity == remember(release) { transferIdentity(release, asset) }
     val transfer = when {
         download.restoring -> UpdateTransferState.PreparingInstall
         active -> download.transfer
@@ -46,7 +49,7 @@ internal fun UpdateOverviewContent(candidate: UpdateCandidate?, download: Update
         return
     }
     EliefOverviewScreen(
-        state = UpdateUiState(candidate, apkAvailable = release?.let { UPDATE_APK_SELECTION.select(it) != null } == true,
+        state = UpdateUiState(candidate, apkAvailable = asset != null,
             transfer = transfer, message = if (paused != null) null else if (download.restoring && candidate == null)
                 stringResource(R.string.goldy_update_loading) else feedback ?: download.message.takeUnless {
                 active && download.transfer is UpdateTransferState.Failed
@@ -55,7 +58,7 @@ internal fun UpdateOverviewContent(candidate: UpdateCandidate?, download: Update
         strings = strings, channelLabel = release?.let { updateChannelLabel(it.tag, it.prerelease) }.orEmpty(),
         header = {
             header()
-            release?.let { UPDATE_APK_SELECTION.select(it) }?.let { asset ->
+            if (asset != null) {
                 Text(stringResource(R.string.update_asset_name, asset.name), style = MaterialTheme.typography.bodySmall)
             }
         },

@@ -9,6 +9,7 @@ import androidx.work.WorkerFactory
 import androidx.work.WorkerParameters
 import androidx.work.OneTimeWorkRequestBuilder
 import android.content.Context
+import android.content.SharedPreferences
 import androidx.work.testing.TestListenableWorkerBuilder
 import kotlinx.coroutines.*
 import org.junit.Assert.*
@@ -23,19 +24,49 @@ class AutoMaintainWorkTest {
         val work = WorkManager.getInstance(context)
         fun entries() = work.getWorkInfosForUniqueWork(AutoMaintainScheduler.WORK_NAME).get(10, TimeUnit.SECONDS)
         try {
-            scheduler.reconcile(false)
+            val cancel = scheduler.reconcile(false)
             entries()
-            scheduler.reconcile(true)
+            assertSame(cancel, scheduler.reconcile(false))
+            val enqueue = scheduler.reconcile(true)
             val first = entries().single { !it.state.isFinished }
             assertEquals(TimeUnit.HOURS.toMillis(1), first.periodicityInfo!!.repeatIntervalMillis)
             assertEquals(NetworkType.NOT_REQUIRED, first.constraints.requiredNetworkType)
-            scheduler.reconcile(true)
+            assertSame(enqueue, scheduler.reconcile(true))
             assertEquals(first.id, entries().single { !it.state.isFinished }.id)
             scheduler.reconcile(false)
             assertEquals(WorkInfo.State.CANCELLED, entries().first { it.id == first.id }.state)
             scheduler.reconcile(true)
             assertEquals(1, entries().count { !it.state.isFinished })
         } finally { scheduler.reconcile(false); entries() }
+    }
+
+    @Test fun identicalFlagsSkipOnlyPreviouslySuccessfulCommitsToTheSameStore() {
+        val prefs = context.getSharedPreferences("auto_maintain_commit_test", 0)
+        prefs.edit().clear().commit()
+        var edits = 0
+        var fail = false
+        val counted = object : SharedPreferences by prefs {
+            override fun edit(): SharedPreferences.Editor {
+                edits++
+                check(!fail)
+                return prefs.edit()
+            }
+        }
+        try {
+            val store = AutoMaintainPreferences(context, counted)
+            val paused = AutoMaintainState(true, false)
+            repeat(10) { store.save(paused) }
+            assertEquals(1, edits)
+            fail = true
+            assertThrows(IllegalStateException::class.java) { store.save(AutoMaintainState(true, true)) }
+            fail = false
+            store.save(paused)
+            assertEquals(3, edits)
+            prefs.edit().clear().commit()
+            store.save(paused)
+            assertEquals(4, edits)
+            assertEquals(paused, AutoMaintainPreferences(context, prefs).load())
+        } finally { prefs.edit().clear().commit() }
     }
 
     @Test fun defaultOffWorkerCompletesSafelyWithoutChangingSavedSettings() = runBlocking {

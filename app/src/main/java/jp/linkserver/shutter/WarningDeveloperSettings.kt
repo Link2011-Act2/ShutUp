@@ -21,10 +21,12 @@ internal data class WarningDeveloperSettings(
 
 internal class WarningDeveloperPreferences(
     context: Context,
-    private val prefs: SharedPreferences = context.applicationContext.getSharedPreferences("warning_developer_settings", Context.MODE_PRIVATE),
+    prefs: SharedPreferences? = null,
     private val installedVersion: String = installedAppVersionName(context)
 ) {
-    val simulationConsent = SamsungUserWarningPreferences(context, prefs)
+    private val app = context.applicationContext
+    private val prefs by lazy { prefs ?: app.getSharedPreferences("warning_developer_settings", Context.MODE_PRIVATE) }
+    val simulationConsent by lazy { SamsungUserWarningPreferences(app, this.prefs) }
     fun load() = if (detectReleaseChannel(installedVersion) == "IntDev") WarningDeveloperSettings(
         available = true,
         forceSamsung = prefs.getBoolean("forceSamsung", false),

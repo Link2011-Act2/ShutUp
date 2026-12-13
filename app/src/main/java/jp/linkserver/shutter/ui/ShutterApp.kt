@@ -152,9 +152,13 @@ internal fun ShutterNavigation(
                 warningDeveloperSettings, onForceSamsungChange, onForceNonMainUserChange,
                 galaxySettings, onGalaxyAudioPolicyChange, state, onRestore, onEmulateCscChange,
                 onIgnoreIgnoredVersionsChange, onCurrentVersionOverrideChange)
-            "about" -> AboutScreen(back, { screen = "licenses" }, onCheckUpdates, openUpdate,
-                downloads?.state?.collectAsStateWithLifecycle()?.value?.let { it.hasTransfer || it.restoring } == true,
-                updateState)
+            "about" -> {
+                val transfer = downloads?.state?.collectAsStateWithLifecycle()
+                val hasTransfer by remember(transfer) {
+                    derivedStateOf { transfer?.value?.let { it.hasTransfer || it.restoring } == true }
+                }
+                AboutScreen(back, { screen = "licenses" }, onCheckUpdates, openUpdate, hasTransfer, updateState)
+            }
             "update" -> if (downloads != null) UpdateOverviewScreen(updateState.availableUpdate, back, downloads)
                 else UpdateOverviewScreen(updateState.availableUpdate, back)
             "licenses" -> OssLicensesScreen(back)

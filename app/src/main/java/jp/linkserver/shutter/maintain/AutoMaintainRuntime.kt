@@ -42,8 +42,8 @@ internal class AutoMaintainRuntime private constructor(context: Context) {
     private val galaxyPreferences = GalaxyControlPreferences(app, samsung = { environment.value.samsung })
     private val mutableGalaxySettings = MutableStateFlow(galaxyPreferences.load())
     val galaxySettings = mutableGalaxySettings.asStateFlow()
-    private val realJournal = ShutterJournalFile(app)
-    private val cscEmulation = CscEmulation.create(app)
+    private val realJournal by lazy { ShutterJournalFile(app) }
+    private val cscEmulation by lazy { CscEmulation.create(app) }
     private val emulatingCsc get() = warningDeveloperSettings.value.emulatesCsc && !galaxySettings.value.forceAudioPolicy
     private val journal = object : ShutterChangeStore {
         private fun selected(): ShutterChangeStore = if (emulatingCsc) cscEmulation else realJournal
@@ -57,8 +57,8 @@ internal class AutoMaintainRuntime private constructor(context: Context) {
     val userWarningState = mutableUserWarning.asStateFlow()
     val userWarning get() = userWarningState.value
     private val realPreferences = AutoMaintainPreferences(app)
-    private val simulatedPreferences = AutoMaintainPreferences(app,
-        app.getSharedPreferences("developer_csc_maintenance", Context.MODE_PRIVATE))
+    private val simulatedStore by lazy { app.getSharedPreferences("developer_csc_maintenance", Context.MODE_PRIVATE) }
+    private val simulatedPreferences by lazy { AutoMaintainPreferences(app, simulatedStore) }
     private val preferences = object : AutoMaintainStore {
         private fun selected() = if (emulatingCsc) simulatedPreferences else realPreferences
         override fun load() = selected().load()
@@ -66,18 +66,18 @@ internal class AutoMaintainRuntime private constructor(context: Context) {
     }
     private val mutableSnapshot = MutableStateFlow<ShutterSnapshot?>(null)
     val snapshot = mutableSnapshot.asStateFlow()
+    private val initialMaintenance = preferences.load()
     val controller = AutoMaintainController(preferences,
-        ShizukuAudioPolicy.shutterConnector(app, journal, preferences.load().armed, { environment.value },
+        ShizukuAudioPolicy.shutterConnector(app, journal, initialMaintenance.armed, { environment.value },
             forceAudioPolicy = { galaxySettings.value.forceAudioPolicy },
             emulatedDevice = { if (emulatingCsc) cscEmulation.device else null }) {
             val changed = mutableSnapshot.value != it
             mutableSnapshot.value = it
             ShutterSound.sync(app, it, changed)
-        }, releaseAuthorization = userWarning)
+        }, releaseAuthorization = userWarning, initialState = initialMaintenance)
     private val statusQuery = PolicyQuery(scope) { controller.query() }
     private val realOffer = AutoMaintainOfferPreferences(app)
-    private val simulatedOffer = AutoMaintainOfferPreferences(app,
-        app.getSharedPreferences("developer_csc_maintenance", Context.MODE_PRIVATE))
+    private val simulatedOffer by lazy { AutoMaintainOfferPreferences(app, simulatedStore) }
     val offer = AutoMaintainOffer(object : AutoMaintainOfferStore {
         private fun selected() = if (emulatingCsc) simulatedOffer else realOffer
         override fun load() = selected().load()
@@ -93,6 +93,15 @@ internal class AutoMaintainRuntime private constructor(context: Context) {
     fun initialize() {
         if (initialized) return
         initialized = true
+        // The shared query and connection can outlive every Activity, including tile-only use.
+        Shizuku.addBinderDeadListener {
+            statusQuery.disconnected()
+            ShizukuAudioPolicy.binderDied()
+            controller.disconnected()
+            automatic?.cancel()
+            automatic = null
+            mutableSnapshot.value = null
+        }
         reconcile()
         checkNow()
     }
@@ -136,11 +145,10 @@ internal class AutoMaintainRuntime private constructor(context: Context) {
                     mutableSnapshot.value = null
                 }
             }
-        } finally { reconcile() }
+        } finally { withContext(NonCancellable + Dispatchers.Main.immediate) { reconcile() } }
     }
     fun setEnabled(enabled: Boolean) {
         try { controller.setEnabled(enabled) } finally { reconcile() }
-        automatic?.cancel()
         if (enabled) checkNow()
         offer.finish()
     }
@@ -157,13 +165,15 @@ internal class AutoMaintainRuntime private constructor(context: Context) {
         scheduler.reconcile(enabled)
         if (enabled && !listening) {
             listening = true
-            Shizuku.addBinderReceivedListenerSticky(received, main)
+            // Initialization and explicit enabling already call checkNow().
+            Shizuku.addBinderReceivedListener(received, main)
             Shizuku.addRequestPermissionResultListener(permission)
         } else if (!enabled && listening) {
             listening = false
             Shizuku.removeBinderReceivedListener(received)
             Shizuku.removeRequestPermissionResultListener(permission)
             automatic?.cancel()
+            automatic = null
         }
     }
     fun checkNow() {
@@ -201,7 +211,11 @@ internal class AutoMaintainRuntime private constructor(context: Context) {
     catch (error: Exception) { Result.failure(error) }
 
     /** Worker awaits directly; it never launches a callback in the application scope. */
-    suspend fun checkFromWorker(): MaintainResult = withContext(Dispatchers.IO) { controller.maintain() }
+    suspend fun checkFromWorker(): MaintainResult {
+        currentCoroutineContext().ensureActive()
+        if (!controller.state.value.active) return MaintainResult.INACTIVE
+        return withContext(Dispatchers.IO) { controller.maintain() }
+    }
     companion object {
         @Volatile private var instance: AutoMaintainRuntime? = null
         fun get(context: Context): AutoMaintainRuntime = instance ?: synchronized(this) {

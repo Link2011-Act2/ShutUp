@@ -8,9 +8,12 @@ internal class ShutterMethodChangeBlocked : IllegalStateException("Restore the e
 
 internal class GalaxyControlPreferences(
     context: Context,
-    private val prefs: SharedPreferences = context.applicationContext.getSharedPreferences("galaxy_control", Context.MODE_PRIVATE),
+    prefs: SharedPreferences? = null,
     private val samsung: () -> Boolean = { AppUserEnvironment.current().samsung }
 ) {
+    private val app = context.applicationContext
+    private val prefs by lazy { prefs ?: app.getSharedPreferences("galaxy_control", Context.MODE_PRIVATE) }
+
     fun load(): GalaxyControlSettings {
         val available = samsung()
         return GalaxyControlSettings(available, available && prefs.getBoolean("forceAudioPolicy", false))

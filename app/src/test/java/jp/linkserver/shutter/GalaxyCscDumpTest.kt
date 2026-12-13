@@ -55,6 +55,15 @@ class GalaxyCscDumpTest {
         assertFalse(GalaxyCscDump.parse("SYSTEM SETTINGS (user 0)\nUNKNOWN SETTINGS (user 0)\n${row()}", 0)!!.exists)
         assertNull(GalaxyCscDump.parse("SYSTEM SETTINGS\n${row()}", 0))
     }
+    @Test fun unrelatedRowsDoNotHideLaterErrorsOrDuplicateKeys() {
+        val unrelated = (1..100).joinToString("\n") { "name:other$it value:$key" }
+        val text = dump("$unrelated\n${row()}\n$unrelated")
+        assertEquals(GalaxyCscSetting(true, 0, 1, true), GalaxyCscDump.parse(text, 0))
+        assertNull(GalaxyCscDump.parse(text + row(), 0))
+        assertNull(GalaxyCscDump.parse(text + "SECURE SETTINGS (user 0)\nDUMP TIMEOUT", 0))
+        assertFalse(GalaxyCscDump.parse(dump("other_name:$key value:1"), 0)!!.exists)
+        assertFalse(GalaxyCscDump.parse(dump("NEW SETTINGS FORMAT\n${row()}"), 0)!!.exists)
+    }
     @Test fun fieldOrderAndAdditionalAttributesDoNotChangeTheResult() {
         val input = "defaultSystemSet:true default:1 value:0 pkg:com.android.shell name:$key extra:true _id:4"
         assertEquals(GalaxyCscSetting(true, 0, 1, true), GalaxyCscDump.parse(dump(input), 0))

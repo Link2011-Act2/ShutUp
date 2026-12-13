@@ -31,6 +31,57 @@ class AutoMaintainControllerTest {
             controller.performManual(controller.requestManual(action), default)
     }
 
+    @Test fun disconnectDropsQueuedChecksAndTheLateReadCannotPublish() = runBlocking {
+        val f = Fixture()
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val held = CountDownLatch(1)
+        val finish = CountDownLatch(1)
+        val query = PolicyQuery(scope) { f.controller.query() }
+        f.policy.beforeRead = {
+            if (f.policy.reads == 1) {
+                held.countDown()
+                check(finish.await(5, TimeUnit.SECONDS))
+            } else assertNull(f.controller.current.value)
+        }
+        try {
+            val first = async(start = CoroutineStart.UNDISPATCHED) { query.await() }
+            assertTrue(held.await(2, TimeUnit.SECONDS))
+            query.disconnected()
+            f.controller.disconnected()
+            val queued = async(start = CoroutineStart.UNDISPATCHED) { query.await() }
+            query.disconnected()
+            f.controller.disconnected()
+            f.policy.value = 0
+            val fresh = async(start = CoroutineStart.UNDISPATCHED) { query.await() }
+            assertEquals(1, f.policy.reads)
+            finish.countDown()
+            for (old in listOf(first, queued)) {
+                val error = old.await().exceptionOrNull() as jp.linkserver.shutter.AudioPolicyException
+                assertEquals(jp.linkserver.shutter.AudioPolicyFailure.SERVICE_DISCONNECTED, error.failure)
+            }
+            assertEquals(0, fresh.await().getOrThrow())
+            assertEquals(0, f.controller.current.value)
+            assertEquals(2, f.policy.reads)
+        } finally { finish.countDown(); scope.cancel() }
+    }
+
+    @Test fun disconnectStopsOnlyAutomaticWorkAndRetainsManualRestoration() = runBlocking {
+        val f = Fixture(AutoMaintainState(true, true))
+        f.policy.beforeRead = { f.controller.disconnected() }
+        assertEquals(MaintainResult.SUPERSEDED, f.controller.maintain())
+        assertEquals(AutoMaintainState(true, true), f.store.saved)
+        assertTrue(f.policy.writes.isEmpty())
+        assertNull(f.controller.current.value)
+        f.policy.beforeRead = null
+        f.policy.value = 0
+        val restore = f.controller.requestManual(ManualAction.RESTORE)
+        f.controller.disconnected()
+        assertEquals(MaintainResult.INACTIVE, f.controller.maintain())
+        assertEquals(11, f.controller.performManual(restore, 11))
+        assertEquals(listOf(11), f.policy.writes)
+        assertFalse(f.store.saved.armed)
+    }
+
     @Test fun defaultsAreOffAndNeitherEventsNorWorkersConnect() = runBlocking {
         val f = Fixture()
         assertEquals(AutoMaintainState(), f.controller.state.value)

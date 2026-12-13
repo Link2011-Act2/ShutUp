@@ -42,18 +42,21 @@ internal object GalaxyCscDump {
         for (line in text.lineSequence()) {
             if (line.contains("Permission Denial") || line.contains("Can't find service:") ||
                 line.contains("DUMP TIMEOUT") || line.contains("Exception")) return null
-            val section = header.matchEntire(line)
-            if (section != null) {
-                inSystem = section.groupValues[1] == "SYSTEM" && section.groupValues[2].toIntOrNull() == userId
-                if (inSystem) {
-                    if (sawSystem) return null
-                    sawSystem = true
+            if (line.contains("SETTINGS")) {
+                val section = header.matchEntire(line)
+                if (section != null) {
+                    inSystem = section.groupValues[1] == "SYSTEM" && section.groupValues[2].toIntOrNull() == userId
+                    if (inSystem) {
+                        if (sawSystem) return null
+                        sawSystem = true
+                    }
+                    continue
                 }
-                continue
+                // An unfamiliar section boundary must not inherit the previous namespace.
+                if (!line.contains("name:")) inSystem = false
             }
-            // An unfamiliar section boundary must not inherit the previous namespace.
-            if (line.trim().contains("SETTINGS") && !line.contains("name:")) inSystem = false
-            if (!inSystem) continue
+            // Still scan the whole dump for errors, boundaries and duplicate keys.
+            if (!inSystem || !line.contains("name:${GalaxyCscSetting.KEY}")) continue
             val fields = field.findAll(line).toList()
             if (fields.none { it.groupValues[1] == "name" && it.groupValues[2] == GalaxyCscSetting.KEY }) continue
             if (result != null || fields.groupBy { it.groupValues[1] }.any { it.value.size != 1 }) return null

@@ -2,8 +2,7 @@ package jp.linkserver.shutter
 
 import java.io.ByteArrayOutputStream
 import java.io.InputStream
-import java.util.concurrent.Executors
-import java.util.concurrent.Future
+import java.util.concurrent.FutureTask
 import java.util.concurrent.TimeUnit
 
 internal data class ShutterCommandOutput(val stdout: String, val stderr: String, val exitCode: Int)
@@ -14,51 +13,59 @@ internal class ShutterCommand(
     private val maxOutputBytes: Int = 8 * 1024 * 1024,
     private val start: (List<String>) -> Process = { ProcessBuilder(it).start() }
 ) {
-    fun run(args: List<String>): ShutterCommandOutput {
-        val process = start(args)
-        val readers = Executors.newFixedThreadPool(2) { action ->
-            Thread(action, "shutter-dump-reader").apply { isDaemon = true }
-        }
+    fun run(args: List<String>): ShutterCommandOutput = collect(start(args), merged = false)
+
+    /** The settings command redirects stderr to stdout before launch. */
+    fun runMerged(process: Process): ShutterCommandOutput = collect(process, merged = true)
+
+    private fun collect(process: Process, merged: Boolean): ShutterCommandOutput {
         val deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(timeoutMs)
-        var stdout: Future<String>? = null
-        var stderr: Future<String>? = null
-        try {
-            stdout = readers.submit<String> { readBounded(process.inputStream, process) }
-            stderr = readers.submit<String> { readBounded(process.errorStream, process) }
-            check(process.waitFor(timeoutMs, TimeUnit.MILLISECONDS)) { "Settings dump timed out" }
-            fun await(reader: Future<String>): String {
-                val remaining = deadline - System.nanoTime()
-                check(remaining > 0) { "Settings dump timed out" }
-                return reader.get(remaining, TimeUnit.NANOSECONDS)
+        fun remaining(): Long = (deadline - System.nanoTime()).also {
+            check(it > 0) { "Settings dump timed out" }
+        }
+        fun read(input: InputStream) = FutureTask {
+            try { readBounded(input) }
+            catch (error: Exception) {
+                // A child blocked writing to a failed reader cannot finish by itself.
+                runCatching { process.destroyForcibly() }
+                throw error
             }
-            return ShutterCommandOutput(await(stdout), await(stderr), process.exitValue())
-        } catch (interrupted: InterruptedException) {
-            Thread.currentThread().interrupt()
-            throw interrupted
+        }.also { Thread(it, "shutter-dump-reader").apply { isDaemon = true }.start() }
+
+        var stdout: FutureTask<String>? = null
+        var stderr: FutureTask<String>? = null
+        var interrupted = false
+        try {
+            stdout = read(process.inputStream)
+            if (!merged) stderr = read(process.errorStream)
+            check(process.waitFor(remaining(), TimeUnit.NANOSECONDS)) { "Settings dump timed out" }
+            return ShutterCommandOutput(stdout.get(remaining(), TimeUnit.NANOSECONDS),
+                stderr?.get(remaining(), TimeUnit.NANOSECONDS).orEmpty(), process.exitValue())
+        } catch (error: InterruptedException) {
+            interrupted = true
+            throw error
         } finally {
-            process.destroy()
-            if (process.isAlive) process.destroyForcibly()
+            runCatching { process.destroy() }
+            runCatching { if (process.isAlive) process.destroyForcibly() }
+            stdout?.cancel(true)
+            stderr?.cancel(true)
             runCatching { process.inputStream.close() }
             runCatching { process.errorStream.close() }
             runCatching { process.outputStream.close() }
-            stdout?.cancel(true)
-            stderr?.cancel(true)
-            readers.shutdownNow()
-            // Bounded cleanup, including on a cancelled/failed command.
+            // Bound cleanup even on interruption, then restore the caller's interrupt flag.
             runCatching { process.waitFor(250, TimeUnit.MILLISECONDS) }
+                .onFailure { if (it is InterruptedException) interrupted = true }
+            if (interrupted) Thread.currentThread().interrupt()
         }
     }
 
-    private fun readBounded(input: InputStream, process: Process): String = input.use {
+    private fun readBounded(input: InputStream): String = input.use {
         val bytes = ByteArrayOutputStream()
         val buffer = ByteArray(8192)
         while (true) {
             val count = it.read(buffer)
             if (count == -1) break
-            if (bytes.size() > maxOutputBytes - count) {
-                process.destroyForcibly()
-                error("Settings dump exceeded the output limit")
-            }
+            check(bytes.size() <= maxOutputBytes - count) { "Settings dump exceeded the output limit" }
             bytes.write(buffer, 0, count)
         }
         bytes.toString("UTF-8")
