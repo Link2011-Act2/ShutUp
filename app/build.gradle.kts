@@ -107,7 +107,7 @@ dependencies {
         if (useLocalGoldy) "jp.linkserver.goldy:elief:0.1.0-SNAPSHOT"
         else "com.github.Link2011-Act2.Goldy:elief:$goldyVersion"
     )
-    implementation("com.github.Link2011-Act2:Pyrite:9c98d1974465e36956b5a93de246306ac0d0d4fe")
+    implementation("com.github.Link2011-Act2:Pyrite:c2cf22da79c430a1475d1e053a42fb4402c1687c")
     implementation("androidx.compose.ui:ui:1.12.0")
     implementation("androidx.compose.foundation:foundation:1.12.0")
     implementation("androidx.compose.animation:animation:1.12.0")
