@@ -39,6 +39,7 @@ import jp.linkserver.shutter.maintain.AutoMaintainState
 import jp.linkserver.pyrite.screen.*
 import jp.linkserver.pyrite.settings.SettingsGroup
 import jp.linkserver.pyrite.settings.SettingsNavigationItem
+import kotlinx.coroutines.flow.StateFlow
 
 @Composable
 internal fun ShutterApp(shutter: ShutterViewModel, showUninstallReminder: Boolean = false,
@@ -51,17 +52,15 @@ internal fun ShutterApp(shutter: ShutterViewModel, showUninstallReminder: Boolea
     val offerPending by shutter.autoMaintainOfferPending.collectAsStateWithLifecycle()
     val updateState = updates?.state?.collectAsStateWithLifecycle()?.value ?: GoldyState()
     val downloads: UpdateDownloadViewModel = viewModel()
-    val developerSettings = updates?.developerSettings?.collectAsStateWithLifecycle()?.value ?: UpdateDeveloperSettings()
-    val warningDeveloperSettings by shutter.warningDeveloperSettings.collectAsStateWithLifecycle()
     val galaxySettings by shutter.galaxySettings.collectAsStateWithLifecycle()
     ShutterNavigation(state, shutter::authorize, onRelease,
         shutter::restore, shutter::refresh,
         updateState, { updates?.checkManually() ?: CheckOutcome.UpToDate },
         { updates?.hideBanner() }, { updates?.ignoreVersion(it) }, !showUninstallReminder,
-        developerSettings, { updates?.setIgnoreVersionComparison(it) }, { updates?.setIgnoreInterval(it) },
+        updates?.developerSettings, { updates?.setIgnoreVersionComparison(it) }, { updates?.setIgnoreInterval(it) },
         autoMaintainState, shutter::setAutoMaintainEnabled,
         offerPending && !showUninstallReminder, shutter::respondToAutoMaintainOffer,
-        warningDeveloperSettings, shutter::setForceSamsung, shutter::setForceNonMainUser,
+        shutter.warningDeveloperSettings, shutter::setForceSamsung, shutter::setForceNonMainUser,
         galaxySettings, shutter::setGalaxyAudioPolicy, shutter::setEmulateCsc, downloads,
         openTransferRequest, onTransferRequestConsumed,
         { updates?.setIgnoreIgnoredVersions(it) }, { updates?.setCurrentVersionOverride(it) })
@@ -86,14 +85,14 @@ internal fun ShutterNavigation(
     onCheckUpdates: suspend () -> CheckOutcome = { CheckOutcome.UpToDate },
     onHideUpdateBanner: () -> Unit = {}, onIgnoreUpdate: (String) -> Unit = {},
     updateAllowed: Boolean = true,
-    developerSettings: UpdateDeveloperSettings = UpdateDeveloperSettings(),
+    developerSettings: StateFlow<UpdateDeveloperSettings>? = null,
     onIgnoreVersionComparisonChange: (Boolean) -> Unit = {},
     onIgnoreIntervalChange: (Boolean) -> Unit = {},
     autoMaintainState: AutoMaintainState = AutoMaintainState(),
     onAutoMaintainChange: (Boolean) -> Unit = {},
     autoMaintainOfferPending: Boolean = false,
     onAutoMaintainOfferChoice: (Boolean) -> Unit = {},
-    warningDeveloperSettings: WarningDeveloperSettings = WarningDeveloperSettings(),
+    warningDeveloperSettings: StateFlow<WarningDeveloperSettings>? = null,
     onForceSamsungChange: (Boolean) -> Unit = {},
     onForceNonMainUserChange: (Boolean) -> Unit = {},
     galaxySettings: GalaxyControlSettings = GalaxyControlSettings(),
@@ -147,10 +146,12 @@ internal fun ShutterNavigation(
     if (showMaintainOffer) AutoMaintainOfferDialog(onAutoMaintainOfferChoice)
     ShutterScreenTransition(screen, backDestination(), back) { targetScreen ->
         when (targetScreen) {
-            "settings" -> SettingsScreen(back, { screen = "about" }, developerSettings,
+            "settings" -> SettingsScreen(back, { screen = "about" },
+                developerSettings?.collectAsStateWithLifecycle()?.value ?: UpdateDeveloperSettings(),
                 onIgnoreVersionComparisonChange, onIgnoreIntervalChange,
                 autoMaintainState, onAutoMaintainChange,
-                warningDeveloperSettings, onForceSamsungChange, onForceNonMainUserChange,
+                warningDeveloperSettings?.collectAsStateWithLifecycle()?.value ?: WarningDeveloperSettings(),
+                onForceSamsungChange, onForceNonMainUserChange,
                 galaxySettings, onGalaxyAudioPolicyChange, state, onRestore, onEmulateCscChange,
                 onIgnoreIgnoredVersionsChange, onCurrentVersionOverrideChange)
             "about" -> {
@@ -299,6 +300,8 @@ private fun ShutterScreenTransition(
         },
         backTarget = backTarget,
         onBack = onBack,
+        isRoot = screen == "home",
+        recordingEnabled = screen != "licenses" && screen != "update",
         modifier = Modifier.fillMaxSize().clipToBounds(),
         transitionSpec = {
             val sign = if (isForward(initialState, targetState)) 1 else -1

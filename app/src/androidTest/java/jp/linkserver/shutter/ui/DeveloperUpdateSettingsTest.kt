@@ -2,9 +2,6 @@ package jp.linkserver.shutter.ui
 
 import android.graphics.Bitmap
 import androidx.activity.ComponentActivity
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.test.platform.app.InstrumentationRegistry
@@ -13,6 +10,7 @@ import jp.linkserver.shutter.R
 import jp.linkserver.shutter.update.*
 import jp.linkserver.goldy.*
 import jp.linkserver.shutter.GitHubRelease
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
 import org.junit.Rule
@@ -97,15 +95,23 @@ class DeveloperUpdateSettingsTest {
         prefs.edit().clear().commit()
         try {
             val store = AppUpdatePreferences(context, prefs, prefs, "1.0.0-IntDev")
-            var settings by mutableStateOf(store.developerSettings)
+            val settings = MutableStateFlow(store.developerSettings)
+            val warnings = MutableStateFlow(WarningDeveloperSettings())
+            fun checkSubscriptions(expected: Int) = compose.runOnIdle {
+                assertEquals(expected, settings.subscriptionCount.value)
+                assertEquals(expected, warnings.subscriptionCount.value)
+            }
             compose.setContent {
                 ShutterTheme {
                     ShutterNavigation(ShutterUiState(), {}, {}, {}, {}, developerSettings = settings,
-                        onIgnoreVersionComparisonChange = { store.saveDeveloperSettings(store.developerSettings.copy(ignoreVersionComparison = it)); settings = store.developerSettings },
-                        onIgnoreIntervalChange = { store.saveDeveloperSettings(store.developerSettings.copy(ignoreInterval = it)); settings = store.developerSettings })
+                        warningDeveloperSettings = warnings,
+                        onIgnoreVersionComparisonChange = { store.saveDeveloperSettings(store.developerSettings.copy(ignoreVersionComparison = it)); settings.value = store.developerSettings },
+                        onIgnoreIntervalChange = { store.saveDeveloperSettings(store.developerSettings.copy(ignoreInterval = it)); settings.value = store.developerSettings })
                 }
             }
+            checkSubscriptions(0)
             compose.onNodeWithContentDescription(text(R.string.settings_title)).performClick()
+            checkSubscriptions(1)
             compose.onNodeWithText(text(R.string.developer_ignore_version_title)).performScrollTo()
                 .assertIsOff().performClick().assertIsOn()
             compose.onNodeWithText(text(R.string.developer_ignore_interval_title)).performScrollTo()
@@ -118,9 +124,11 @@ class DeveloperUpdateSettingsTest {
             File(directory, "settings.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
             bitmap.recycle()
             compose.onNodeWithContentDescription(text(R.string.action_back)).performClick()
+            checkSubscriptions(0)
             compose.onNodeWithContentDescription(text(R.string.settings_title)).performClick()
+            checkSubscriptions(1)
             compose.onNodeWithText(text(R.string.developer_ignore_version_title)).performScrollTo().assertIsOn()
-            compose.runOnIdle { settings = AppUpdatePreferences(context, prefs, prefs, "1.0.0-Beta").developerSettings }
+            compose.runOnIdle { settings.value = AppUpdatePreferences(context, prefs, prefs, "1.0.0-Beta").developerSettings }
             compose.onNodeWithText(text(R.string.settings_developer)).assertDoesNotExist()
             compose.onNodeWithText(text(R.string.developer_ignore_version_title)).assertDoesNotExist()
             compose.onNodeWithText(text(R.string.developer_ignore_interval_title)).assertDoesNotExist()
