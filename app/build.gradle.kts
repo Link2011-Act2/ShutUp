@@ -107,19 +107,7 @@ dependencies {
         if (useLocalGoldy) "jp.linkserver.goldy:elief:0.1.0-SNAPSHOT"
         else "com.github.Link2011-Act2.Goldy:elief:$goldyVersion"
     )
-    val pyriteVersion = providers.gradleProperty("pyriteVersion").orNull
-    val pyriteLocal = providers.gradleProperty("pyriteLocal").map(String::toBoolean).getOrElse(pyriteVersion == null)
-    if (pyriteLocal) {
-        check(rootProject.file("../pyrite/build/repository/jp/linkserver/pyrite/0.1.0-SNAPSHOT/maven-metadata.xml").isFile) {
-            "Run :pyrite:publishReleasePublicationToPyriteLocalRepository in ../pyrite first."
-        }
-        implementation("jp.linkserver:pyrite:0.1.0-SNAPSHOT")
-    } else {
-        require(pyriteVersion != null && pyriteVersion.matches(Regex("[0-9a-f]{40}"))) {
-            "Set -PpyriteVersion=<published Pyrite commit>."
-        }
-        implementation("com.github.Link2011-Act2:Pyrite:$pyriteVersion")
-    }
+    implementation("com.github.Link2011-Act2:Pyrite:9c98d1974465e36956b5a93de246306ac0d0d4fe")
     implementation("androidx.compose.ui:ui:1.12.0")
     implementation("androidx.compose.foundation:foundation:1.12.0")
     implementation("androidx.compose.animation:animation:1.12.0")

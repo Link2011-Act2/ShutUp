@@ -26,10 +26,6 @@ dependencyResolutionManagement {
     repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
     val useLocalGoldy = providers.gradleProperty("useLocalGoldy").map(String::toBoolean).getOrElse(false)
     repositories {
-        maven {
-            url = uri("../pyrite/build/repository")
-            content { includeModule("jp.linkserver", "pyrite") }
-        }
         if (useLocalGoldy) {
             maven {
                 url = uri("../goldy/build/consumer-repository")
