@@ -7,8 +7,6 @@ import android.net.Uri
 import android.os.Build
 import android.provider.Settings
 import android.widget.Toast
-import androidx.activity.compose.BackHandler
-import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -22,7 +20,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.platform.LocalContext
@@ -135,16 +132,20 @@ internal fun ShutterNavigation(
             onTransferRequestConsumed()
         }
     }
-    val back = {
-        screen = when (screen) { "update" -> updateReturnScreen; "licenses" -> "about"; "about" -> "settings"; else -> "home" }
+    fun backDestination(): String? = when (screen) {
+        "home" -> null
+        "update" -> updateReturnScreen
+        "licenses" -> "about"
+        "about" -> "settings"
+        else -> "home"
     }
+    val back: () -> Unit = { backDestination()?.let { screen = it } }
     if (showUpdatePrompt && notification != null && canShowUpdate && screen == "home") {
         AppUpdatePrompt(updateState, onCheckUpdates, openUpdate,
             { showUpdatePrompt = false; onIgnoreUpdate(notification.release.tag) }, { showUpdatePrompt = false })
     }
-    BackHandler(enabled = screen != "home", onBack = back)
     if (showMaintainOffer) AutoMaintainOfferDialog(onAutoMaintainOfferChoice)
-    ShutterScreenTransition(screen) { targetScreen ->
+    ShutterScreenTransition(screen, backDestination(), back) { targetScreen ->
         when (targetScreen) {
             "settings" -> SettingsScreen(back, { screen = "about" }, developerSettings,
                 onIgnoreVersionComparisonChange, onIgnoreIntervalChange,
@@ -284,23 +285,29 @@ internal fun openUrl(context: Context, url: String) {
 
 // Preserve ShutUp's original motion and clipping across Pyrite upgrades.
 @Composable
-private fun ShutterScreenTransition(screen: String, content: @Composable (String) -> Unit) {
-    val stateHolder = rememberSaveableStateHolder()
-    Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
-        AnimatedContent(
-            targetState = screen,
-            modifier = Modifier.fillMaxSize().clipToBounds(),
-            transitionSpec = {
-                val sign = if (screenDepth(targetState) > screenDepth(initialState)) 1 else -1
-                val enter = slideInHorizontally(tween(300, easing = FastOutSlowInEasing)) { sign * it / 5 } +
-                    fadeIn(tween(220, delayMillis = 40))
-                val exit = slideOutHorizontally(tween(300, easing = FastOutSlowInEasing)) { -sign * it / 5 } +
-                    fadeOut(tween(140))
-                (enter togetherWith exit).using(null)
-            },
-            label = "screen_transition",
-        ) { target ->
-            stateHolder.SaveableStateProvider(target) { content(target) }
-        }
-    }
+private fun ShutterScreenTransition(
+    screen: String,
+    backTarget: String?,
+    onBack: () -> Unit,
+    content: @Composable (String) -> Unit
+) {
+    fun isForward(from: String, to: String) = screenDepth(to) > screenDepth(from)
+    PyriteScreenTransition(
+        targetState = screen,
+        direction = { from, to ->
+            if (isForward(from, to)) PyriteNavigationDirection.Forward else PyriteNavigationDirection.Backward
+        },
+        backTarget = backTarget,
+        onBack = onBack,
+        modifier = Modifier.fillMaxSize().clipToBounds(),
+        transitionSpec = {
+            val sign = if (isForward(initialState, targetState)) 1 else -1
+            val enter = slideInHorizontally(tween(300, easing = FastOutSlowInEasing)) { sign * it / 5 } +
+                fadeIn(tween(220, delayMillis = 40))
+            val exit = slideOutHorizontally(tween(300, easing = FastOutSlowInEasing)) { -sign * it / 5 } +
+                fadeOut(tween(140))
+            (enter togetherWith exit).using(null)
+        },
+        content = content
+    )
 }

@@ -2,9 +2,11 @@ package jp.linkserver.shutter.ui
 
 import android.graphics.Bitmap
 import android.os.Build
+import androidx.activity.BackEventCompat
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.test.filters.SdkSuppress
 import androidx.test.platform.app.InstrumentationRegistry
 import java.io.File
 import jp.linkserver.shutter.R
@@ -84,6 +86,38 @@ class NavigationTest {
         screenshot("back-in-progress")
         settle()
         compose.onNodeWithText(text(R.string.settings_title)).assertDoesNotExist()
+        compose.onNodeWithText(text(R.string.app_name)).assertIsDisplayed()
+    }
+
+    @SdkSuppress(minSdkVersion = 34)
+    @Test fun cancelledThenCommittedBackKeepsAboutScrollAndReturnsOneLevel() {
+        launch()
+        compose.onNodeWithContentDescription(text(R.string.settings_title)).performClick()
+        compose.onNodeWithText(text(R.string.settings_about_title)).performClick()
+        compose.onNodeWithText(text(R.string.about_oss_open)).performScrollTo().performClick()
+        settle()
+        val dispatcher = compose.activity.onBackPressedDispatcher
+        fun preview() {
+            compose.runOnIdle {
+                dispatcher.dispatchOnBackStarted(BackEventCompat(0f, 640f, 0f, BackEventCompat.EDGE_LEFT))
+                dispatcher.dispatchOnBackProgressed(BackEventCompat(200f, 670f, .55f, BackEventCompat.EDGE_LEFT))
+            }
+            compose.waitForIdle()
+        }
+        preview()
+        compose.runOnIdle { dispatcher.dispatchOnBackCancelled() }
+        settle()
+        compose.onNodeWithText(text(R.string.about_licenses_title)).assertIsDisplayed()
+        preview()
+        compose.runOnIdle { dispatcher.onBackPressed() }
+        settle()
+        compose.onNodeWithText(text(R.string.about_screen_title)).assertIsDisplayed()
+        compose.onNodeWithText(text(R.string.about_oss_open)).assertIsDisplayed()
+        compose.runOnIdle {
+            dispatcher.onBackPressed()
+            dispatcher.onBackPressed()
+        }
+        settle()
         compose.onNodeWithText(text(R.string.app_name)).assertIsDisplayed()
     }
 

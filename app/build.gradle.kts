@@ -107,8 +107,19 @@ dependencies {
         if (useLocalGoldy) "jp.linkserver.goldy:elief:0.1.0-SNAPSHOT"
         else "com.github.Link2011-Act2.Goldy:elief:$goldyVersion"
     )
-    // Fixed, published commit; no adjacent checkout or local Maven repository is required.
-    implementation("com.github.Link2011-Act2:Pyrite:f3a757503c1932c817df64c0b4be781b45c99914")
+    val pyriteVersion = providers.gradleProperty("pyriteVersion").orNull
+    val pyriteLocal = providers.gradleProperty("pyriteLocal").map(String::toBoolean).getOrElse(pyriteVersion == null)
+    if (pyriteLocal) {
+        check(rootProject.file("../pyrite/build/repository/jp/linkserver/pyrite/0.1.0-SNAPSHOT/maven-metadata.xml").isFile) {
+            "Run :pyrite:publishReleasePublicationToPyriteLocalRepository in ../pyrite first."
+        }
+        implementation("jp.linkserver:pyrite:0.1.0-SNAPSHOT")
+    } else {
+        require(pyriteVersion != null && pyriteVersion.matches(Regex("[0-9a-f]{40}"))) {
+            "Set -PpyriteVersion=<published Pyrite commit>."
+        }
+        implementation("com.github.Link2011-Act2:Pyrite:$pyriteVersion")
+    }
     implementation("androidx.compose.ui:ui:1.12.0")
     implementation("androidx.compose.foundation:foundation:1.12.0")
     implementation("androidx.compose.animation:animation:1.12.0")
@@ -123,6 +134,7 @@ dependencies {
     debugImplementation("androidx.compose.ui:ui-test-manifest:1.12.0")
     androidTestImplementation("androidx.compose.ui:ui-test-junit4:1.12.0")
     androidTestImplementation("androidx.test:runner:1.6.2")
+    androidTestImplementation("androidx.test.espresso:espresso-core:3.7.0")
     androidTestImplementation("androidx.work:work-testing:2.12.0")
     implementation("dev.rikka.shizuku:api:13.1.5")
     implementation("dev.rikka.shizuku:provider:13.1.5")
